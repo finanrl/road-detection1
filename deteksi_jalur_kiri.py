@@ -126,7 +126,7 @@ HOUGH_THRESH = 20
 HOUGH_MIN_LEN = 15
 HOUGH_MAX_GAP = 30
 SLOPE_MIN = 0.35                     # |dy/dx| minimum: garis hampir mendatar dibuang
-SLOPE_MAX = 8.0                      # |dy/dx| maksimum: garis hampir tegak (tiang) dibuang
+SLOPE_MAX = 40.0                     # |dy/dx| maksimum. Garis yang menuju titik hilang (tengah gambar) memang sangat tegak; tiang disaring oleh arah & posisi
 
 # --- Pengelompokan segmen menjadi garis marka
 KELOMPOK_TOL = 0.035                 # segmen berdekatan (proporsi lebar) dianggap satu garis
@@ -138,6 +138,8 @@ JARAK_PINDAH = 0.10                  # garis yang dilacak pindah ke garis kuat y
 
 # --- Pasangan garis (proporsi lebar, diukur di garis acuan)
 PASANGAN_MIN = 0.10                  # jarak minimum tepi kiri/kanan dari garis tengah
+ZONA_TENGAH = 0.10                   # lebar zona di sekitar tengah gambar tempat garis dipertimbangkan dari kedua sisi
+BAHU_RASIO_MAKS = 0.60               # bahu (garis luar) tidak boleh lebih lebar dari 60% jalur mobil
 PASANGAN_MAX = 0.60                  # jarak maksimum: garis yang lebih jauh berasal dari jalur lain
 INIT_TOL = 0.08                      # saat inisialisasi, kandidat harus dekat posisi perkiraan
 TOL_TENGAH_DARI_KIRI = 0.20          # garis tengah yang dicari dari tepi kiri: toleransi lebih longgar
@@ -146,7 +148,7 @@ TOL_TENGAH_DARI_KIRI = 0.20          # garis tengah yang dicari dari tepi kiri: 
 FIT_MIN_TITIK = 8
 FIT_MIN_SPAN = 0.10                  # rentang vertikal minimum (proporsi tinggi) untuk memakai parabola
 CURVE_MAX = 0.15                     # kelengkungan maksimum (proporsi lebar)
-EMA_ALPHA = 0.15                     # EMA parameter kurva
+EMA_ALPHA = 0.40                     # EMA parameter kurva (lebih tinggi = lebih cepat mengikuti garis putus-putus)
 WAJAR_TOL = 0.04                     # kurva baru harus dekat kurva lama (proporsi lebar)
 RELOCK_FRAMES = 8                    # garis baru yang konsisten selama sekian frame menggantikan yang lama
 MAX_HILANG = 60                      # frame tanpa deteksi sebelum garis kiri/tengah dinyatakan hilang
@@ -156,7 +158,7 @@ MAX_HILANG_LUAR = 150                # garis tepi kanan dipertahankan lebih lama
 KF_Q_POS = 0.0008
 KF_Q_VEL = 0.0001
 KF_VEL_DECAY = 0.90
-KF_R_DETEKSI = 0.006                 # derau ukur saat garis terdeteksi langsung (proporsi lebar)
+KF_R_DETEKSI = 0.003                 # derau ukur saat garis terdeteksi langsung (proporsi lebar)
 KF_R_TURUNAN = 0.012                 # derau ukur saat garis diturunkan dari sisi lain
 KF_GATE = 3.0
 
@@ -196,11 +198,15 @@ ASPAL_KANAN_MIN = 0.50               # bukti 3 jalur bila rasio jalan di kanan t
 WARNA_JALUR_KIRI = (0, 200, 0)
 WARNA_JALUR_KANAN = (0, 0, 255)
 #     3 jalur: kuning = bahu, hijau = jalur kiri, merah = jalur kanan
-WARNA_BAHU = (0, 255, 255)
+WARNA_BAHU = (0, 140, 255)           # oranye: isian bahu (3 jalur)
 #     Garis (sama untuk kedua mode)
-WARNA_TEPI_KIRI = (255, 0, 0)        # biru
-WARNA_TENGAH = (0, 255, 255)         # kuning
-WARNA_TEPI_KANAN = (255, 0, 255)     # magenta
+# Warna garis menurut PERANNYA (sama untuk 2 dan 3 jalur). Ubah di sini bila ingin warna lain.
+WARNA_PERAN = {
+    "L2": (255, 0, 0),       # biru     : tepi luar bahu (3 jalur)
+    "L1": (0, 255, 255),     # kuning   : tepi kiri jalur kiri (2 jalur) / batas bahu | jalur kiri (3 jalur)
+    "R1": (255, 0, 255),     # magenta  : batas jalur kiri | jalur kanan
+    "R2": (255, 255, 0),     # cyan     : tepi luar jalur kanan
+}
 WARNA_ROI = (255, 255, 0)            # cyan: garis ROI (bila ditampilkan)
 WARNA_KANDIDAT = (160, 160, 160)     # abu-abu: titik kandidat (mode debug)
 
@@ -465,7 +471,7 @@ def deteksi_kandidat(roi, y0, w, h):
         if not (SLOPE_MIN <= abs(dy / dx) <= SLOPE_MAX):
             continue
         xref = x1 + (yref - y1) * dx / dy
-        if not (0 <= xref < w):
+        if not (-0.5 * w <= xref <= 1.5 * w):    # garis tepi luar bisa berada di luar frame pada baris acuan
             continue
         kmiring = dx / dy                     # garis kiri condong ke tengah saat naik: dx/dy < 0
         if (xref < w / 2 and kmiring >= 0) or (xref >= w / 2 and kmiring <= 0):
@@ -838,12 +844,20 @@ def analisis(frame, p, debug=False):
     y0 = int(round(ROI_ATAS * h))
     kand = deteksi_kandidat(frame[y0:h], y0, w, h)
     xc = POSISI_MOBIL * w
-    kiri_list = sorted([c for c in kand if c["xref"] < xc], key=lambda c: -c["xref"])     # terdekat ke mobil dulu
-    kanan_list = sorted([c for c in kand if c["xref"] >= xc], key=lambda c: c["xref"])    # terdekat ke mobil dulu
+    # zona tumpang tindih di sekitar tengah: garis yang sedang melintas di tengah tetap dipertimbangkan
+    # dari kedua sisi (tanpa ini, garis tengah yang berada di sisi kiri xc terlewat dan garis jadi meleset)
+    kiri_list = sorted([c for c in kand if c["xref"] < xc + ZONA_TENGAH * w], key=lambda c: -c["xref"])
+    kanan_list = sorted([c for c in kand if c["xref"] >= xc - ZONA_TENGAH * w], key=lambda c: c["xref"])
     s = p.slot
 
-    # 1) R1 (pemisah jalur mobil dan jalur kanan) dicari dulu sebagai jangkar
-    c_r1 = pilih_kandidat(kanan_list, s["R1"], None, w, h, dari_tengah=True)
+    # 1) R1 (pemisah jalur mobil dan jalur kanan) dicari dulu sebagai jangkar. Bila L1 sudah terkunci,
+    #    R1 harus berada di kanannya (agar keduanya tidak memilih garis yang sama).
+    if s["L1"].theta is not None:
+        batas_l1 = s["L1"].x_ref(h) + PASANGAN_MIN * w
+        kanan_r1 = [c for c in kanan_list if c["xref"] > batas_l1]
+    else:
+        kanan_r1 = kanan_list
+    c_r1 = pilih_kandidat(kanan_r1, s["R1"], None, w, h, dari_tengah=True)
     if c_r1 is not None:
         jangkar = c_r1["xref"]
     elif s["R1"].theta is not None:
@@ -885,7 +899,14 @@ def analisis(frame, p, debug=False):
     if s["L1"].theta is None:
         bukti = None
     else:
-        bukti = bool(s["L2"].segar) or bukti_bahu(frame, rumput_roi, y0, pos_l1, h, w)
+        # garis luar bahu hanya dianggap bahu bila lebih sempit dari jalur mobil (bahu tidak pernah
+        # selebar jalur mobil; bila hampir sama, itu garis jalur lain, bukan bahu)
+        l2_bahu = bool(s["L2"].segar)
+        if l2_bahu and s["R1"].theta is not None:
+            lebar_jalur_px = s["R1"].x_ref(h) - s["L1"].x_ref(h)
+            bahu_px = s["L1"].x_ref(h) - s["L2"].x_ref(h)
+            l2_bahu = lebar_jalur_px > 0 and bahu_px <= BAHU_RASIO_MAKS * lebar_jalur_px
+        bukti = l2_bahu or bukti_bahu(frame, rumput_roi, y0, pos_l1, h, w)
     tentukan_mode(p, bukti)
 
     hasil = hitung_koordinat(p, w, h)
@@ -944,45 +965,45 @@ def gambar_titik(img, daftar, lv, s):
             tulis_teks(img, teks, (tx, ty), fs, (255, 255, 255), 1)
 
 
-def garis_tampil(kiri, tengah, luar, mode, hanya):
-    """Garis yang ditampilkan sebagai daftar (nama, x, warna, sisi).
-    Mode hanya jalur kiri menyisakan garis pembatas jalur mobil saja:
-      2 jalur: tepi kiri dan garis tengah. 3 jalur: garis tengah dan tepi kanan."""
+def garis_tampil(kiri, tengah, luar, mode, hanya, r2=None):
+    """Garis yang ditampilkan sebagai daftar (nama, x, warna, sisi). Warna mengikuti PERAN garis
+    (WARNA_PERAN), bukan labelnya, sehingga sama di 2 dan 3 jalur. Mode hanya jalur kiri menyisakan
+    garis pembatas jalur mobil saja."""
     if hanya:
         sisa = ("tengah", "kanan") if mode == 3 else ("kiri", "tengah")
     else:
         sisa = ("kiri", "tengah", "kanan")
-    semua = {"kiri": (kiri, WARNA_TEPI_KIRI, -1),
-             "tengah": (tengah, WARNA_TENGAH, 1),
-             "kanan": (luar, WARNA_TEPI_KANAN, 1)}
-    return [(nama,) + semua[nama] for nama in ("kiri", "tengah", "kanan")
-            if nama in sisa and semua[nama][0] is not None]
+    peran = ({"kiri": "L2", "tengah": "L1", "kanan": "R1"} if mode == 3
+             else {"kiri": "L1", "tengah": "R1", "kanan": "R2"})
+    semua = {"kiri": (kiri, -1), "tengah": (tengah, 1), "kanan": (luar, 1)}
+    gl = [(nama, semua[nama][0], WARNA_PERAN[peran[nama]], semua[nama][1])
+          for nama in ("kiri", "tengah", "kanan")
+          if nama in sisa and semua[nama][0] is not None]
+    if mode == 3 and not hanya and r2 is not None:      # 3 jalur: tepi luar jalur kanan (R2) ikut digambar
+        gl.append(("r2", r2, WARNA_PERAN["R2"], 1))
+    return gl
 
 
 def gambar_legenda(img, mode, s, hanya=False):
-    """Keterangan warna di pojok kiri atas, sesuai jumlah jalur dan mode tampilan."""
+    """Keterangan warna di pojok kiri atas. Warna tiap garis sama dengan warna perannya (WARNA_PERAN)."""
     if hanya:
-        if mode == 3:
-            items = [("Jalur kiri (hijau)", WARNA_JALUR_KIRI),
-                     ("Garis kuning: bahu | jalur kiri", WARNA_TENGAH),
-                     ("Garis magenta: jalur kiri | kanan", WARNA_TEPI_KANAN)]
-        else:
-            items = [("Jalur kiri (hijau)", WARNA_JALUR_KIRI),
-                     ("Tepi jalur kiri (biru)", WARNA_TEPI_KIRI),
-                     ("Garis tengah (kuning)", WARNA_TENGAH)]
+        items = [("Jalur kiri (hijau)", WARNA_JALUR_KIRI),
+                 ("Tepi kiri jalur kiri (kuning)", WARNA_PERAN["L1"]),
+                 ("Tepi kanan jalur kiri (magenta)", WARNA_PERAN["R1"])]
     elif mode == 3:
-        items = [("Bahu jalan (kuning)", WARNA_BAHU),
+        items = [("Bahu (oranye)", WARNA_BAHU),
                  ("Jalur kiri (hijau)", WARNA_JALUR_KIRI),
                  ("Jalur kanan (merah)", WARNA_JALUR_KANAN),
-                 ("Tepi bahu (biru)", WARNA_TEPI_KIRI),
-                 ("Garis kuning: bahu | jalur kiri", WARNA_TENGAH),
-                 ("Garis magenta: jalur kiri | kanan", WARNA_TEPI_KANAN)]
+                 ("Tepi luar bahu (biru)", WARNA_PERAN["L2"]),
+                 ("Bahu | jalur kiri (kuning)", WARNA_PERAN["L1"]),
+                 ("Jalur kiri | kanan (magenta)", WARNA_PERAN["R1"]),
+                 ("Tepi luar kanan (cyan)", WARNA_PERAN["R2"])]
     else:
         items = [("Jalur kiri (hijau)", WARNA_JALUR_KIRI),
-                 ("Tepi jalur kiri (biru)", WARNA_TEPI_KIRI),
-                 ("Garis tengah (kuning)", WARNA_TENGAH),
+                 ("Tepi kiri jalur kiri (kuning)", WARNA_PERAN["L1"]),
+                 ("Jalur kiri | kanan (magenta)", WARNA_PERAN["R1"]),
                  ("Jalur kanan (merah)", WARNA_JALUR_KANAN),
-                 ("Tepi kanan (magenta)", WARNA_TEPI_KANAN)]
+                 ("Tepi luar kanan (cyan)", WARNA_PERAN["R2"])]
     kotak = max(7, int(round(10 * s)))
     x = int(8 * s)
     for k, (teks, warna) in enumerate(items):
@@ -1061,15 +1082,14 @@ def gambar(frame, hasil, p, debug=False):
         if mode == 3 and tengah is not None:
             bahu8 = area_bahu(rumput_roi, kiri, tengah, y0, h, w, lv)
             lapis(bahu8, WARNA_BAHU)
-        if r1 is not None:
-            batas = r2 if r2 is not None else r1 + lebar
-            lapis(mask_poligon(r1, batas), WARNA_JALUR_KANAN)
+        if r1 is not None and r2 is not None:      # jalur kanan hanya sampai garis tepi luar yang terdeteksi
+            lapis(mask_poligon(r1, r2), WARNA_JALUR_KANAN)
 
     # 3) garis (sesuai mode tampilan)
-    gl = garis_tampil(kiri, tengah, luar, mode, hanya)
+    gl = garis_tampil(kiri, tengah, luar, mode, hanya, r2)
     tebal = max(2, int(round(w / 200)))
     for nama, x, warna, _ in gl:
-        cv2.polylines(out, [pts(x)], False, warna, tebal if nama == "kanan" else tebal + 1, cv2.LINE_AA)
+        cv2.polylines(out, [pts(x)], False, warna, tebal if nama in ("kanan", "r2") else tebal + 1, cv2.LINE_AA)
 
     # 4) garis ROI (hanya bila ditampilkan)
     if p.tampil_roi:
@@ -1087,9 +1107,8 @@ def gambar(frame, hasil, p, debug=False):
             kolom = np.nonzero(bahu8[baris])[0]
             if kolom.size:
                 tulis_label(out, "BAHU", (kolom[0] + kolom[-1]) / 2, yl, s)
-        if r1 is not None:
-            batas = r2 if r2 is not None else r1 + lebar
-            tulis_label(out, "JALUR KANAN", (r1[kk] + batas[kk]) / 2, yl, s)
+        if r1 is not None and r2 is not None:
+            tulis_label(out, "JALUR KANAN", (r1[kk] + r2[kk]) / 2, yl, s)
 
     # 6) titik koordinat x,y
     if p.tampil_koordinat:
@@ -1145,9 +1164,9 @@ def ubah_lebar(frame, lebar):
 #   KALIBRASI MANUAL (--kalibrasi)
 # ============================================================
 KALIB_NAMA = [
-    ("kiri", "TEPI KIRI (biru)", WARNA_TEPI_KIRI),
-    ("tengah", "GARIS TENGAH (kuning)", WARNA_TENGAH),
-    ("kanan", "TEPI KANAN (magenta)", WARNA_TEPI_KANAN),
+    ("kiri", "TEPI KIRI (kuning)", WARNA_PERAN["L1"]),
+    ("tengah", "PEMISAH KIRI|KANAN (magenta)", WARNA_PERAN["R1"]),
+    ("kanan", "TEPI KANAN (cyan)", WARNA_PERAN["R2"]),
 ]
 
 
