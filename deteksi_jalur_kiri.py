@@ -161,6 +161,11 @@ KF_VEL_DECAY = 0.90
 KF_R_DETEKSI = 0.003                 # derau ukur saat garis terdeteksi langsung (proporsi lebar)
 KF_R_TURUNAN = 0.012                 # derau ukur saat garis diturunkan dari sisi lain
 KF_GATE = 3.0
+KF_R_ESTIMASI = 0.020               # derau ukur saat garis diperkirakan dari riwayat (tidak terlihat)
+RIWAYAT_FRAMES = 12                 # jumlah frame terlihat yang disimpan untuk memperkirakan garis
+PELURUHAN_RIWAYAT = 0.97            # kecepatan perkiraan garis melemah tiap frame tanpa marka
+KOREKSI_WIN = 0.02                  # jendela (proporsi tinggi) untuk mengukur selisih marka terhadap kurva per level
+KOREKSI_ALPHA = 0.3                 # kecepatan koreksi per level (menangkap tikungan yang tidak tertangkap parabola)
 
 # --- Lebar jalur dan lebar bahu (dipelajari terpisah per mode)
 LEBAR_DEFAULT = 0.40                 # tebakan awal lebar jalur (proporsi lebar gambar)
@@ -337,7 +342,8 @@ def langkah_kf(garis, z, st, w, n):
     if z is None:
         x = garis.kf.langkah(None, None, w)
         return {"x": x, "status": "estimasi"} if x is not None else {"x": None, "status": "hilang"}
-    r = np.full(n, (KF_R_TURUNAN if st == "turunan" else KF_R_DETEKSI) * w)
+    derau = {"turunan": KF_R_TURUNAN, "estimasi": KF_R_ESTIMASI}.get(st, KF_R_DETEKSI)
+    r = np.full(n, derau * w)
     return {"x": garis.kf.langkah(z, r, w), "status": st}
 
 
@@ -351,9 +357,17 @@ class Garis:
     def __init__(self, batas_hilang=MAX_HILANG):
         self.kf = KalmanTitik()
         self.batas_hilang = batas_hilang
+        self.riwayat = deque(maxlen=RIWAYAT_FRAMES)   # parameter kurva saat garis terlihat (perspektif)
+        self.vel = np.zeros(3)                        # perubahan parameter per frame (dari riwayat)
+        self.peluruhan = 1.0
+        self.koreksi = None                           # selisih marka terhadap kurva per level (tikungan)
         self.reset()
 
     def reset(self):
+        self.koreksi = None
+        self.riwayat.clear()
+        self.vel = np.zeros(3)
+        self.peluruhan = 1.0
         self.theta = None           # parameter kurva [A, B, C]
         self.dom = None             # rentang t yang punya data
         self.hilang = 0             # frame berturut-turut tanpa deteksi
@@ -367,6 +381,32 @@ class Garis:
 
     def x_ref(self, h):
         return float(self.x_pada([Y_REF * h], h)[0])
+
+    def x_lv(self, lv, h):
+        """Posisi x pada level-level yang digambar: kurva + koreksi per level (menangkap tikungan)."""
+        x = self.x_pada(lv, h)
+        if self.koreksi is not None and len(lv) == len(self.koreksi):
+            x = x + self.koreksi
+        return x
+
+    def catat_koreksi(self, c, h):
+        """Ukur selisih median titik marka terhadap kurva di tiap level, lalu haluskan ke koreksi."""
+        if c is None or not self.segar or self.theta is None:
+            return
+        lv = Y_LEVELS * h
+        ys, xs = c["ys"], c["xs"]
+        res = xs - eval_kurva(self.theta, self.dom, t_dari_y(ys, h))
+        r = np.full(len(lv), np.nan)
+        for j, yv in enumerate(lv):
+            m = np.abs(ys - yv) <= KOREKSI_WIN * h
+            if m.sum() >= 5:
+                r[j] = np.median(res[m])
+        ok = ~np.isnan(r)
+        if not ok.any():
+            return
+        if self.koreksi is None:
+            self.koreksi = np.zeros(len(lv))
+        self.koreksi[ok] = (1 - KOREKSI_ALPHA) * self.koreksi[ok] + KOREKSI_ALPHA * r[ok]
 
     def _wajar(self, theta, dom, w, h):
         """Kurva baru harus cocok dengan kurva lama di seluruh area ROI."""
@@ -397,6 +437,7 @@ class Garis:
         self.hilang = 0
         self.tolak = 0
         self.segar = True
+        self._catat_riwayat()
 
     def _ganti(self, theta, dom):
         self.theta = np.asarray(theta, dtype=np.float64)
@@ -405,9 +446,24 @@ class Garis:
         self.tolak = 0
         self.segar = True
         self.kf.reset()
+        self._catat_riwayat()
+
+    def _catat_riwayat(self):
+        """Simpan parameter garis yang terlihat, lalu hitung kecenderungan (perspektif) dari riwayat."""
+        self.riwayat.append(self.theta.copy())
+        self.peluruhan = 1.0
+        if len(self.riwayat) >= 2:
+            self.vel = (self.riwayat[-1] - self.riwayat[0]) / (len(self.riwayat) - 1)
+
+    def punya_riwayat(self):
+        return self.theta is not None and len(self.riwayat) >= 4
 
     def _hilang(self):
         self.hilang += 1
+        if self.punya_riwayat():
+            # garis tidak terlihat: lanjutkan bentuknya mengikuti kecenderungan frame sebelumnya
+            self.theta = self.theta + self.vel * self.peluruhan
+            self.peluruhan *= PELURUHAN_RIWAYAT
         if self.hilang > self.batas_hilang:
             self.reset()
 
@@ -431,10 +487,13 @@ def citra_marka(roi, w):
     latar = cv2.resize(cv2.GaussianBlur(kecil, (0, 0), sigmaX=max(1.0, NORM_SIGMA * w / 4.0)),
                        (wr, hr), interpolation=cv2.INTER_LINEAR)
     vn = vf / latar                       # 1.0 = sama dengan latar, > 1 = lebih terang dari latar
-    pusat = cv2.blur(vn, (5, 5))
+    # Kontras untuk mask dihitung dari kecerahan ASLI (bukan dibagi latar), lalu dibandingkan dengan sisi
+    # yang lebih terang. Dengan membagi latar, tepi bayangan ikut membuat "halo" terang di sisi jalan
+    # yang terkena sinar, dan halo itu terbaca sebagai marka palsu.
+    pusat_v = cv2.blur(vf, (5, 5))
     d = max(4, int(round(MARKA_JARAK_SISI * w / 640.0)))
-    sisi_terang = np.maximum(np.roll(pusat, d, axis=1), np.roll(pusat, -d, axis=1))
-    kontras = pusat - sisi_terang
+    sisi_v = np.maximum(np.roll(pusat_v, d, axis=1), np.roll(pusat_v, -d, axis=1))
+    kontras = (pusat_v - sisi_v) / sisi_v                    # kontras relatif terhadap sisi yang lebih terang
 
     warna_putih = (ss <= 60) | ((hh <= 30) & (ss <= 130))     # putih / krem, bukan hijau rumput
     putih = (kontras >= MARKA_KONTRAS) & (vv >= MARKA_PUTIH_MIN_V) & warna_putih
@@ -548,8 +607,13 @@ def pilih_kandidat(daftar, garis, target, w, h, dari_tengah, tol=None):
         dekat = [c for c in kuat if c["xref"] > pred + jarak_pindah]
     if dekat:
         return dekat[0]
+    if kuat:
+        t_kuat = min(kuat, key=lambda c: abs(c["xref"] - pred))
+        if abs(t_kuat["xref"] - pred) <= GATE_TOL * w:
+            return t_kuat
+    # kandidat lemah (mis. tepi bayangan) hanya diterima bila sangat dekat dengan perkiraan
     terdekat = min(daftar, key=lambda c: abs(c["xref"] - pred))
-    return terdekat if abs(terdekat["xref"] - pred) <= GATE_TOL * w else None
+    return terdekat if abs(terdekat["xref"] - pred) <= 0.5 * GATE_TOL * w else None
 
 
 def fit_kandidat(c, w, h):
@@ -660,20 +724,24 @@ def hitung_koordinat(p, w, h):
     kiri, tengah, luar = p.tepi_kiri, p.tengah, p.tepi_kanan
 
     if kiri.segar:
-        z_k, st_k = kiri.x_pada(lv, h), "deteksi"
+        z_k, st_k = kiri.x_lv(lv, h), "deteksi"
+    elif kiri.punya_riwayat():
+        z_k, st_k = kiri.x_lv(lv, h), "estimasi"            # bentuk dari riwayat frame sebelumnya
     elif TURUNAN_AKTIF and tengah.segar and p.mode != 3:     # garis luar bahu tidak ditebak dari garis tengah
         z_k, st_k = tengah.x_pada(lv, h) - lebar, "turunan"
     else:
         z_k, st_k = None, "estimasi"
 
     if tengah.segar:
-        z_t, st_t = tengah.x_pada(lv, h), "deteksi"
+        z_t, st_t = tengah.x_lv(lv, h), "deteksi"
+    elif tengah.punya_riwayat():
+        z_t, st_t = tengah.x_lv(lv, h), "estimasi"
     elif TURUNAN_AKTIF and kiri.segar:
         z_t, st_t = kiri.x_pada(lv, h) + lebar, "turunan"
     else:
         z_t, st_t = None, "estimasi"
 
-    z_r = luar.x_pada(lv, h) if luar.segar else None
+    z_r = luar.x_lv(lv, h) if luar.segar else None
 
     garis = {
         "tepi_kiri": langkah_kf(kiri, z_k, st_k, w, n),
@@ -684,7 +752,7 @@ def hitung_koordinat(p, w, h):
     # garis tepi luar jalur kanan (R2) selalu dihitung, walau label tepi_kanan menunjuk R1 (3 jalur)
     if p.mode == 3:
         r2_obj = p.slot["R2"]
-        z2 = r2_obj.x_pada(lv, h) if r2_obj.segar else None
+        z2 = r2_obj.x_lv(lv, h) if r2_obj.segar else None
         r2_x = langkah_kf(r2_obj, z2, "deteksi", w, n)["x"]
     else:
         r2_x = garis["tepi_kanan"]["x"]
@@ -889,6 +957,7 @@ def analisis(frame, p, debug=False):
 
     for garis, c in ((s["L1"], c_l1), (s["R1"], c_r1), (s["L2"], c_l2), (s["R2"], c_r2)):
         garis.update(fit_kandidat(c, w, h), w, h)
+        garis.catat_koreksi(c, h)
 
     cek_pasangan(p, w, h)
     pelajari_lebar(p, w, h)
