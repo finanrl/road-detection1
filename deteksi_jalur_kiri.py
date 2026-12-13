@@ -1,1123 +1,5728 @@
+
 """
-Cara pakai:
-  python deteksi_jalur_kiri.py --source video_jalan.mp4 --tampil-semua
-  python deteksi_jalur_kiri.py --source video_jalan.mp4 --mulai 55 --durasi 20 --tampil-semua
-  python deteksi_jalur_kiri.py --source video_jalan.mp4 --save hasil.mp4 --tanpa-tampil
-  python deteksi_jalur_kiri.py --source video_jalan.mp4 --koordinat hasil.jsonl --tanpa-tampil
-  python deteksi_jalur_kiri.py --source video_jalan.mp4 --kalibrasi --tampil-semua
-  python deteksi_jalur_kiri.py --source 0
-  python deteksi_jalur_kiri.py --source foto.jpg --save hasil.jpg
+============================================================
+                ADAPTIVE ROAD LANE DETECTION
+============================================================
 
-Tombol saat jendela tampil:
-  q = keluar                   | p atau spasi = pause / lanjut
-  d = mode debug (mask marka)  | c = titik x,y on/off
-  r = garis ROI on/off         | k = sembunyikan / tampilkan tepi kanan jalur
+DESKRIPSI:
+Program deteksi marka dan area jalan secara adaptif
+menggunakan metode pengolahan citra digital.
 
-Metode:
-  Marka dideteksi dari top-hat luminansi (putih; kuning jika --kuning).
-  Setiap garis dimodelkan sebagai parabola  x = a + b*u + c*u^2  (u = jarak vertikal
-  ternormalisasi) dan dilacak dengan mencari marka di sekitar prediksi (track-before-detect).
-  Koefisien a, b, c dihaluskan dengan alpha-beta. Arah belok dihitung dari kelengkungan c
-  di tepi jauh ROI, dengan median temporal dan histeresis.
+METODE:
+1. Region of Interest (ROI)
+2. CIELAB Color Space
+3. Gaussian Blur
+4. CLAHE
+5. Multi-scale Ridge Detection
+6. Morphological Top-Hat
+7. Canny Edge Detection
+8. Probabilistic Hough Transform (HoughLinesP)
+9. Connected Component Analysis
+10. Adaptive Scanline
+11. Huber IRLS
+12. Polynomial Curve Fitting
+13. Asphalt Corridor Segmentation
+14. Geometric Lane Classification
+15. Alpha-Beta Filter
+16. Innovation Gating
+17. Mode Hysteresis
+18. Validated Reference Memory
+19. Automatic Text Masking
+20. Classical Object Guard
+21. Adaptive Frame Processing
 
-Kebutuhan: Python 3, opencv-python, numpy.
+KONFIGURASI JALAN:
+- Dua lajur kendaraan.
+- Tiga area: bahu jalan, jalur kiri, jalur kanan.
+- Empat lajur kendaraan: dua kiri dan dua kanan.
+- Jalan lurus dan menikung.
+- Marka solid, ganda dan putus-putus.
+
+WARNA VISUALISASI:
+Hijau  = Jalur kiri.
+Merah  = Jalur kanan.
+Oranye = Bahu jalan.
+Kuning = Batas jalur kiri.
+Ungu   = Pemisah arah lalu lintas.
+Cyan   = Batas luar jalur kanan.
+Biru   = Batas luar bahu jalan.
+Putih  = Pembagi lajur searah.
+
+============================================================
+INSTALASI LIBRARY
+============================================================
+
+python -m pip install opencv-python numpy
+
+============================================================
+CARA PENGGUNAAN
+============================================================
+
+1. DETEKSI VIDEO OTOMATIS (REKOMENDASI)
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --mode auto --tampil-semua --deteksi-objek guard --lebar 640 --interval 3 --thread 4 --preview-lebar 800 --alpha 0.38 --beta 0.08
+
+2. SIMPAN VIDEO DAN KOORDINAT TANPA PREVIEW
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --mode auto --tampil-semua --deteksi-objek guard --lebar 640 --interval 3 --thread 4 --alpha 0.38 --beta 0.08 --save output/hasil_deteksi.mp4 --koordinat output/koordinat.jsonl --tanpa-tampil
+
+3. SIMPAN VIDEO SEKALIGUS MENAMPILKAN PREVIEW
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --mode auto --tampil-semua --lebar 640 --interval 3 --save output/hasil_deteksi.mp4 --koordinat output/koordinat.jsonl
+
+4. PEMROSESAN LEBIH RINGAN
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --mode auto --tampil-semua --lebar 480 --interval 4 --thread 4 --preview-lebar 640
+
+5. PEMROSESAN LEBIH DETAIL
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --mode auto --tampil-semua --lebar 800 --interval 2 --thread 4 --preview-lebar 800
+
+6. SMOOTHING LEBIH HALUS
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --mode auto --tampil-semua --alpha 0.25 --beta 0.04
+
+7. SMOOTHING LEBIH RESPONSIF
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --mode auto --tampil-semua --alpha 0.55 --beta 0.12
+
+8. PENGUJIAN TIGA AREA / BAHU JALAN
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --mulai 30 --durasi 50 --warmup 0 --mode auto --tampil-semua --lebar 640 --interval 3
+
+9. PENGUJIAN EMPAT LAJUR
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --mulai 234 --durasi 12 --warmup 0 --mode auto --tampil-semua --lebar 640 --interval 3
+
+10. PENGUJIAN KHUSUS DUA LAJUR
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --mode 2 --tampil-semua
+
+11. PENGUJIAN KHUSUS TIGA AREA
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --mode 3 --tampil-semua
+
+12. PENGUJIAN KHUSUS EMPAT LAJUR
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --mode 4 --tampil-semua
+
+13. WEBCAM LAPTOP
+
+python deteksi_jalur_kiri.py --source 0 --mode auto --tampil-semua --lebar 480 --interval 3 --thread 4 --preview-lebar 640
+
+14. WEBCAM EKSTERNAL
+
+python deteksi_jalur_kiri.py --source 1 --mode auto --tampil-semua --lebar 480 --interval 3
+
+15. REKAM HASIL WEBCAM
+
+python deteksi_jalur_kiri.py --source 0 --mode auto --tampil-semua --lebar 480 --interval 3 --save output/hasil_webcam.mp4 --koordinat output/koordinat_webcam.jsonl
+
+16. DETEKSI FOTO
+
+python deteksi_jalur_kiri.py --source foto.jpg --mode auto --tampil-semua --save output/hasil_foto.jpg
+
+17. DETEKSI JALUR KIRI SAJA
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --hanya-kiri
+
+18. SIMPAN VIDEO TANPA TULISAN KOORDINAT
+
+python deteksi_jalur_kiri.py --source video_jalan.mp4 --mode auto --tampil-semua --tanpa-koordinat --save output/hasil_deteksi.mp4 --koordinat output/koordinat.jsonl --tanpa-tampil
+
+19. MENAMPILKAN BANTUAN PARAMETER
+
+python deteksi_jalur_kiri.py --help
+
+============================================================
+KETERANGAN PARAMETER
+============================================================
+
+--source          : Sumber foto, video atau webcam.
+--mode            : auto, 2, 3 atau 4.
+--alpha           : Koreksi posisi Alpha-Beta Filter.
+--beta            : Koreksi kecepatan Alpha-Beta Filter.
+--lebar           : Lebar resolusi pemrosesan.
+--interval        : Interval pencarian kandidat global.
+--thread          : Jumlah thread OpenCV.
+--preview-lebar   : Lebar tampilan preview.
+--mulai           : Detik awal pemrosesan.
+--durasi          : Durasi pemrosesan dalam detik.
+--warmup          : Waktu awal membangun history.
+--tampil-semua    : Menampilkan seluruh area.
+--hanya-kiri      : Menampilkan jalur kiri saja.
+--deteksi-objek   : guard atau off.
+--save            : Lokasi penyimpanan hasil.
+--koordinat       : Penyimpanan koordinat JSONL.
+--referensi       : Lokasi file referensi.
+--tanpa-tampil    : Tidak menampilkan preview.
+--tanpa-koordinat : Menyembunyikan tulisan koordinat.
+--tanpa-bahu      : Menyembunyikan bahu jalan.
+--tanpa-mask-kap  : Menonaktifkan mask kap kendaraan.
+--tampil-roi      : Menampilkan batas ROI.
+--debug           : Menampilkan mask deteksi.
+
+============================================================
+KONTROL KEYBOARD
+============================================================
+
+Q / ESC   : Keluar.
+P / SPASI : Pause atau lanjutkan video.
+C         : Koordinat on/off.
+K         : Jalur kanan on/off.
+B         : Bahu jalan on/off.
+R         : ROI on/off.
+D         : Debug mask on/off.
+V         : Simpan referensi yang benar.
+
+============================================================
+REFERENCE MEMORY
+============================================================
+
+1. Jalankan program.
+2. Cari hasil deteksi dua lajur yang benar.
+3. Tekan P untuk pause.
+4. Tekan V untuk menyimpan referensi yang valid.
+5. Referensi disimpan pada referensi_jalur.json.
+
+Referensi menyimpan deskripsi visual dan rasio geometris.
+Koordinat lama tidak langsung disalin ke video baru.
+
+============================================================
+CATATAN
+============================================================
+
+- Tidak menggunakan EMA.
+- Tidak menggunakan Kalman Filter.
+- Tidak menggunakan HSV.
+- Tidak menggunakan RANSAC.
+- Tidak menggunakan Optical Flow.
+- Tidak menggunakan YOLO.
+- Tidak menggunakan Deep Learning.
+- Tidak menggunakan pretrained model.
+
+- Mode 3 merupakan tiga area, bukan tiga lajur kendaraan.
+- Mode manual tetap memerlukan bukti marka yang valid.
+- Semua frame file video tetap diproses.
+- Resolusi dan FPS video hasil mengikuti sumber.
+- Audio tidak disimpan oleh OpenCV.
+- FPS hasil webcam mengikuti FPS kamera yang dilaporkan.
+- Pemutaran rekaman webcam bisa lebih cepat dari waktu nyata.
+- Program merupakan eksperimen pengolahan citra.
+- Bukan sistem kendali kendaraan.
+============================================================
 """
+
+
+# ============================================================
+# 1. IMPORT LIBRARY
+# ============================================================
 
 import argparse
 import json
-import threading
 import time
+import os
+
+from pathlib import Path
+from itertools import combinations
 from collections import deque
+
+# Mengurangi penggunaan thread matriks yang berlebihan.
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 import cv2
 import numpy as np
 
+
 # ============================================================
-#   PARAMETER
+# 2. KONFIGURASI PROGRAM
 # ============================================================
-LEBAR_PROSES = 640
-NAMA_GARIS = ("tepi_kiri", "tengah", "tepi_kanan")
 
-# --- ROI & Sumbu Acuan (rasio tinggi frame)
-ROI_ATAS = 0.54                      # batas atas ROI, cukup jauh untuk melihat tikungan
-ROI_TINGGI = 1.0 - ROI_ATAS
-Y_BAWAH = 0.84                       # batas bawah ROI (di atas kap / motor)
-Y_REF = 0.74                         # pusat sumbu u;  u = (y - Y_REF*h) / h
-Y_VP = 0.50                          # perkiraan titik hilang, dipakai saat inisialisasi
-N_TITIK = 9                          # jumlah baris untuk keluaran JSON dan titik gambar
-POSISI_MOBIL = 0.50                  # posisi pusat mobil pada bagian bawah frame (rasio lebar)
+TITLE = "Adaptive Road Lane Detection"
 
-# --- Marka
-KW_TOPHAT = 17                       # lebar elemen struktur horizontal (pada lebar 640)
-TH_PUTIH = 24                        # kontras top-hat minimum untuk marka putih
-S_PUTIH_MAX = 55                     # saturasi maksimum marka putih (pasir/tanah lolos di 85)
-YEL_H = (14, 36)                     # rentang hue marka kuning (skala OpenCV 0-180)
-YEL_S_MIN = 90
-YEL_V_MIN = 110
-TH_KUNING = 10
-KUNING_AKTIF = False                 # diatur oleh --kuning (pagar kuning memicu false positive)
+CLAHE = cv2.createCLAHE(
+    2.0,
+    (8, 4)
+)
 
-# --- Pelacakan
-HW_BASE = 0.030                      # setengah lebar jendela pencarian (rasio lebar frame)
-MIN_TITIK = 10                       # jumlah titik minimum untuk fit
-MIN_SPAN = 0.12                      # rentang vertikal minimum fit (rasio tinggi)
-GATE = 0.05                          # simpangan maksimum di Y_REF terhadap prediksi (rasio lebar)
-JALUR_MIN = 0.14                     # jarak minimum antar garis yang valid (rasio lebar)
-JALUR_MAX = 0.50                     # jarak maksimum antar garis yang valid (rasio lebar)
-LEBAR_TIPIKAL = 0.28                 # perkiraan lebar satu jalur (rasio lebar), dipakai sebagai prior
-ALPHA = 0.30                         # gain posisi (alpha-beta)
-BETA = 0.05                          # gain kecepatan (alpha-beta)
-LAM_C = 0.15                         # regularisasi kelengkungan (agar lurus di jalan lurus)
-MAKS_COAST = 40                      # frame tanpa ukuran sebelum garis direset
-REDAM_COAST = 0.85                   # peredaman kecepatan saat coasting
-WARMUP_DETIK = 3.0                   # pemanasan sebelum --mulai agar garis sudah terkunci
+# Titik sampling kurva.
 
-# --- Belok (kelengkungan dinormalisasi lebar frame)
-BELOK_MASUK = 0.016                  # ambang masuk status belok (noise jalan lurus ~ +-0.01)
-BELOK_KELUAR = 0.008                 # ambang keluar (histeresis)
-BELOK_JENDELA = 21                   # panjang jendela median temporal (~0.35 s pada 60 fps)
-BOBOT_BELOK = {"tepi_kiri": 0.8, "tengah": 1.0, "tepi_kanan": 0.25}
+T = np.linspace(0, 1, 61)
 
-# --- Warna (BGR)
-WARNA_JALUR_KIRI = (0, 200, 0)
-WARNA_JALUR_KANAN = (0, 0, 255)
-WARNA_PERAN = {
-    "tepi_kiri": (0, 255, 255),      # kuning  : tepi kiri jalur kiri
-    "tengah": (255, 0, 255),         # magenta : pemisah jalur kiri | kanan
-    "tepi_kanan": (255, 255, 0),     # cyan    : tepi luar jalur kanan
+Q = np.linspace(-.12, .65, 18)
+
+# Warna garis dalam format BGR OpenCV.
+
+COL = {
+    "L": (0, 235, 255),
+    "M": (255, 0, 255),
+    "R": (255, 245, 0),
+    "S": (255, 121, 41),
+    "D1": (255, 255, 255),
+    "D2": (255, 255, 255)
 }
-WARNA_ROI = (255, 255, 0)
-WARNA_MASK = (0, 0, 255)
-ALPHA_ISI = 0.45
 
-U_ATAS = ROI_ATAS - Y_REF
-U_ATAS_SQ = U_ATAS * U_ATAS
-IMAGE_EXT = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
-JUDUL = "Deteksi Jalur (Track-before-detect + Parabola)"
-KALIB_JUDUL = "Kalibrasi garis (klik)"
-KALIB_SKALA = 2
-KALIB_NAMA = [
-    ("tepi_kiri", "TEPI KIRI (kuning)", WARNA_PERAN["tepi_kiri"]),
-    ("tengah", "PEMISAH KIRI|KANAN (magenta)", WARNA_PERAN["tengah"]),
-    ("tepi_kanan", "TEPI KANAN (cyan)", WARNA_PERAN["tepi_kanan"]),
-]
+GREEN = (0, 220, 0)
+
+RED = (96, 69, 255)
+
+ORANGE = (32, 176, 255)
 
 
 # ============================================================
-#   1. DETEKSI MARKA (TOP-HAT LUMINANSI + SATURASI)
+# 3. FUNGSI DASAR
 # ============================================================
-def mask_marka(roi_bgr, w):
-    """Mask marka putih (dan kuning bila diaktifkan) dari kontras lokal.
-    Mengembalikan (mask uint8 0/255, respons top-hat)."""
-    hsv = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)
-    H, S, V = cv2.split(hsv)
-    L = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2LAB)[:, :, 0]
 
-    kw = int(round(KW_TOPHAT * w / LEBAR_PROSES)) | 1
-    se = cv2.getStructuringElement(cv2.MORPH_RECT, (kw, 1))
-    top = cv2.morphologyEx(L, cv2.MORPH_TOPHAT, se)
+def resize(f, w):
 
-    m_bool = (top >= TH_PUTIH) & (S <= S_PUTIH_MAX)
-    if KUNING_AKTIF:
-        kuning = ((H >= YEL_H[0]) & (H <= YEL_H[1]) & (S >= YEL_S_MIN)
-                  & (V >= YEL_V_MIN) & (top >= TH_KUNING))
-        m_bool = m_bool | kuning
+    h, b = f.shape[:2]
 
-    m = np.where(m_bool, 255, 0).astype(np.uint8)
-    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
-    return m, top
+    if w == b:
+        return f
+
+    return cv2.resize(
+        f,
+        (w, round(h * w / b)),
+        interpolation=(
+            cv2.INTER_AREA
+            if w < b
+            else cv2.INTER_LINEAR
+        )
+    )
+
+
+def y0(h):
+
+    return round(.60 * (h - 1))
+
+
+def ty(y, h):
+
+    return (
+        np.asarray(y) - y0(h)
+    ) / max(1, h - 1 - y0(h))
+
+
+def cy(t, h):
+
+    return (
+        y0(h)
+        + np.asarray(t) * (h - 1 - y0(h))
+    )
+
+
+# Evaluasi polinomial menggunakan Horner's Method.
+
+def cx(c, t):
+
+    return (
+        c[0] * t + c[1]
+    ) * t + c[2]
+
+
+def dist(a, b):
+
+    return float(
+        np.mean(
+            abs(cx(a - b, Q))
+        )
+    )
+
+
+def runs(r):
+
+    x = np.flatnonzero(
+        np.diff(
+            np.r_[False, r > 0, False]
+        )
+    )
+
+    return zip(
+        x[::2],
+        x[1::2]
+    )
 
 
 # ============================================================
-#   2. MODEL PARABOLA & PENCARIAN DI SEKITAR PREDIKSI
+# 4. REGION OF INTEREST DAN MASK KAP MOBIL
 # ============================================================
-def u_dari_y(y, h):
-    return (np.asarray(y, dtype=np.float64) - Y_REF * h) / h
+
+def visible(h, w, hood):
+
+    m = np.full(
+        (h, w),
+        255,
+        np.uint8
+    )
+
+    # ROI visualisasi menggunakan 40% bagian bawah.
+
+    m[:y0(h)] = 0
+
+    if hood:
+
+        p = np.array([
+            (0, .985),
+            (.10, .95),
+            (.25, .90),
+            (.40, .885),
+            (.53, .885),
+            (.65, .90),
+            (.80, .94),
+            (.94, .99),
+            (1, 1),
+            (0, 1)
+        ])
+
+        cv2.fillPoly(
+            m,
+            [
+                np.rint(
+                    p * [w - 1, h - 1]
+                ).astype(np.int32)
+            ],
+            0
+        )
+
+    return m
 
 
-def x_dari_koef(th, y, h):
-    u = u_dari_y(y, h)
-    return th[0] + th[1] * u + th[2] * u * u
+# ============================================================
+# 5. HUBER IRLS DAN POLYNOMIAL FITTING
+# ============================================================
 
+def fit(t, x, seed=None, tol=.010):
 
-def cari_titik(mask, top, th, y0, y1, h, w, skala=1.0):
-    """Untuk setiap baris ROI, ambil run marka terdekat dari prediksi lalu pusatnya (berbobot top-hat)."""
-    rows = np.arange(y0 + 2, y1, 2)
-    xc_all = x_dari_koef(th, rows, h)
-    maks_run = max(6, int(0.035 * w))
-    tinggi = float(y1 - y0)
-    ys, xs, ws = [], [], []
-    for y, xc in zip(rows, xc_all):
-        r = int(y - y0)
-        if r < 0 or r >= mask.shape[0]:
-            continue
-        frac = (y - y0) / tinggi
-        hw = HW_BASE * w * skala * (0.6 + 0.4 * frac)
-        a = int(max(0, np.floor(xc - hw)))
-        b = int(min(w, np.ceil(xc + hw) + 1))
-        if b <= a:
-            continue
-        seg = mask[r, a:b] > 0
-        if not seg.any():
-            continue
-        idx = np.flatnonzero(seg)
-        j = int(idx[np.argmin(np.abs(idx + a - xc))])
-        lo = hi = j
-        while lo > 0 and seg[lo - 1]:
-            lo -= 1
-        while hi < seg.size - 1 and seg[hi + 1]:
-            hi += 1
-        if hi - lo + 1 > maks_run:
-            continue
-        xr = np.arange(lo, hi + 1) + a
-        wt = top[r, xr].astype(np.float64) + 1.0
-        ys.append(float(y))
-        xs.append(float(np.sum(xr * wt) / np.sum(wt)))
-        ws.append(float(np.mean(wt)))
-    if len(ys) < MIN_TITIK:
+    t = np.asarray(t)
+
+    x = np.asarray(x)
+
+    if (
+        len(t) < 7
+        or np.ptp(t) < .15
+    ):
         return None
-    return np.array(ys), np.array(xs), np.array(ws)
 
+    # Matriks polinomial orde dua.
 
-def fit_parabola(ys, xs, wt, h):
-    """Fit parabola berbobot dengan Huber-IRLS dan regularisasi ridge pada c.
-    Mengembalikan (th = [a, b, c], jumlah inlier)."""
-    u = u_dari_y(ys, h)
-    phi = np.stack([np.ones_like(u), u, u * u], axis=1)
-    base = wt / max(1e-9, float(np.median(wt)))
-    lam = LAM_C * float(np.sum(base * u ** 4)) + 1e-9
-    W = base.copy()
-    th = None
-    s = 2.0
+    A = np.column_stack((
+        t * t,
+        t,
+        np.ones(len(t))
+    ))
+
+    c = (
+        np.linalg.lstsq(
+            A,
+            x,
+            rcond=None
+        )[0]
+
+        if seed is None
+
+        else seed.copy()
+    )
+
+    # Huber M-Estimation.
+    # Iteratively Reweighted Least Squares.
+
     for _ in range(4):
-        A = phi.T @ (phi * W[:, None])
-        A[2, 2] += lam
-        A[0, 0] += 1e-6
-        A[1, 1] += 1e-6
-        bvec = phi.T @ (W * xs)
-        th = np.linalg.solve(A, bvec)
-        r = xs - phi @ th
-        s = max(2.0, 1.4826 * float(np.median(np.abs(r))))
-        k = 1.5 * s
-        ar = np.abs(r)
-        W = base * np.where(ar <= k, 1.0, k / np.maximum(ar, 1e-9))
-    inl = int(np.sum(np.abs(xs - phi @ th) <= 2.5 * s))
-    return th, inl
 
+        r = abs(A @ c - x)
 
-# ============================================================
-#   3. TRACKER GARIS (ALPHA-BETA PADA KOEFISIEN)
-# ============================================================
-class Garis:
-    def __init__(self, nama):
-        self.nama = nama
-        self.reset()
+        w = np.sqrt(
+            np.minimum(
+                1,
+                .006 / np.maximum(r, 1e-6)
+            )
+        )
 
-    def reset(self):
-        self.th = None
-        self.v = np.zeros(3)
-        self.hilang = 0
-        self.status = "hilang"
+        c = np.linalg.lstsq(
+            A * w[:, None],
+            x * w,
+            rcond=None
+        )[0]
 
-    def langkah(self, mask, top, h, w, y0, y1, skala=1.0):
-        th_p = self.th + self.v
-        pts = cari_titik(mask, top, th_p, y0, y1, h, w, skala)
-        if pts is not None:
-            ys, xs, wt = pts
-            if (ys.max() - ys.min()) >= MIN_SPAN * h:
-                th_m, inl = fit_parabola(ys, xs, wt, h)
-                if inl >= MIN_TITIK:
-                    dev = abs(float(x_dari_koef(th_m, Y_REF * h, h))
-                              - float(x_dari_koef(th_p, Y_REF * h, h)))
-                    if dev <= GATE * w:
-                        e = th_m - th_p
-                        self.th = th_p + ALPHA * e
-                        self.v = self.v + BETA * e
-                        self.hilang = 0
-                        self.status = "deteksi"
-                        return
-        # tidak ada ukuran yang layak: pakai prediksi, kecepatan diredam
-        self.hilang += 1
-        self.th = th_p
-        self.v = self.v * REDAM_COAST
-        self.status = "perkiraan"
-        if self.hilang > MAKS_COAST:
-            self.reset()
+    ok = abs(A @ c - x) < tol
 
-
-# ============================================================
-#   4. INISIALISASI
-# ============================================================
-def th_dari_titik_bawah(x_bawah, h, w):
-    """Garis awal lurus: melalui titik bawah (y = 0.81h) dan titik hilang (0.5w, Y_VP*h)."""
-    u_b = 0.81 - Y_REF
-    u_vp = Y_VP - Y_REF
-    b = (0.5 * w - x_bawah) / (u_vp - u_b)
-    a = x_bawah - b * u_b
-    return np.array([a, b, 0.0])
-
-
-def cari_puncak(hist, w):
-    mx = float(hist.max())
-    res = []
-    for x in range(3, len(hist) - 3):
-        v = float(hist[x])
-        if v < max(2.0, 0.12 * mx):
-            continue
-        if v < hist[x - 3:x + 4].max():
-            continue
-        if res and x - res[-1][0] < 0.08 * w:
-            if v > res[-1][1]:
-                res[-1] = (x, v)
-            continue
-        res.append((x, v))
-    return res
-
-
-def pilih_dengan_prior(kand, x_harap, w, sigma=0.07):
-    """Pilih puncak dengan tinggi histogram besar dan posisi dekat x_harap (prior lebar jalur)."""
-    def skor(t):
-        return t[1] * np.exp(-0.5 * ((t[0] - x_harap) / (sigma * w)) ** 2)
-    return max(kand, key=skor)
-
-
-def init_garis(p, mask, y0, y1, h, w):
-    ya = int(0.78 * h) - y0
-    yb = int(Y_BAWAH * h) - y0
-    band = mask[ya:yb] > 0
-    hist = band.sum(axis=0).astype(np.float64)
-    if hist.max() < 3:
-        return
-    hist = np.convolve(hist, np.ones(5) / 5.0, mode="same")
-    pk = cari_puncak(hist, w)
-    if not pk:
-        return
-
-    kiri = p.garis["tepi_kiri"]
-    tengah = p.garis["tengah"]
-    kanan = p.garis["tepi_kanan"]
-    yb_ref = 0.81 * h
-
-    def sisi_dari(xa, lo, hi):
-        kand = [t for t in pk if lo * w <= t[0] - xa <= hi * w]
-        return pilih_dengan_prior(kand, xa + LEBAR_TIPIKAL * w, w) if kand else None
-
-    if kiri.th is None and tengah.th is None:
-        terbaik, skor = None, -1e9
-        for xa, va in pk:
-            if xa >= 0.55 * w:
-                continue
-            c = sisi_dari(xa, JALUR_MIN, JALUR_MAX)
-            if c is not None:
-                sk = va + c[1] - 50.0 * abs(c[0] - xa - LEBAR_TIPIKAL * w) / w
-                if sk > skor:
-                    terbaik, skor = (xa, c[0]), sk
-        if terbaik is not None:
-            kiri.th = th_dari_titik_bawah(terbaik[0], h, w)
-            tengah.th = th_dari_titik_bawah(terbaik[1], h, w)
-        else:
-            tunggal = max(pk, key=lambda t: t[1])[0]
-            if tunggal < 0.45 * w:
-                kiri.th = th_dari_titik_bawah(tunggal, h, w)
-            else:
-                tengah.th = th_dari_titik_bawah(tunggal, h, w)
-        kiri.v[:] = 0
-        tengah.v[:] = 0
-
-    elif tengah.th is None and kiri.th is not None:
-        xk = float(x_dari_koef(kiri.th, yb_ref, h))
-        c = sisi_dari(xk, JALUR_MIN, JALUR_MAX)
-        if c is not None:
-            tengah.th = th_dari_titik_bawah(c[0], h, w)
-        else:
-            # marka tengah tertutup: perkiraan dari tepi kiri + lebar jalur tipikal
-            tengah.th = kiri.th + np.array([LEBAR_TIPIKAL * w, 0.0, 0.0])
-            tengah.status = "perkiraan"
-        tengah.v[:] = 0
-
-    elif kiri.th is None and tengah.th is not None:
-        xt = float(x_dari_koef(tengah.th, yb_ref, h))
-        kand = [t for t in pk if xt - JALUR_MAX * w <= t[0] <= xt - JALUR_MIN * w]
-        if kand:
-            c = pilih_dengan_prior(kand, xt - LEBAR_TIPIKAL * w, w)
-            kiri.th = th_dari_titik_bawah(c[0], h, w)
-            kiri.v[:] = 0
-
-    if kanan.th is None and tengah.th is not None:
-        xt = float(x_dari_koef(tengah.th, yb_ref, h))
-        c = sisi_dari(xt, JALUR_MIN, JALUR_MAX)
-        if c is not None:
-            kanan.th = th_dari_titik_bawah(c[0], h, w)
-            kanan.v[:] = 0
-
-
-# ============================================================
-#   5. KONSISTENSI ANTAR GARIS (URUTAN & PERAN)
-# ============================================================
-def cek_urutan(p, h, w):
-    """Garis tidak boleh bersilang: tepi_kiri < tengah < tepi_kanan pada Y_REF."""
-    yr = Y_REF * h
-    kiri = p.garis["tepi_kiri"]
-    tengah = p.garis["tengah"]
-    kanan = p.garis["tepi_kanan"]
-    if kiri.th is not None and tengah.th is not None:
-        sela = float(x_dari_koef(tengah.th, yr, h) - x_dari_koef(kiri.th, yr, h))
-        if not (0.7 * JALUR_MIN * w <= sela <= 1.2 * JALUR_MAX * w):
-            (kiri if kiri.hilang > tengah.hilang else tengah).reset()
-    if tengah.th is not None and kanan.th is not None:
-        sela = float(x_dari_koef(kanan.th, yr, h) - x_dari_koef(tengah.th, yr, h))
-        if not (0.7 * JALUR_MIN * w <= sela <= 1.2 * JALUR_MAX * w):
-            kanan.reset()
-
-
-def atur_ulang_peran(p, h, w):
-    """Peran ditentukan urutan posisi di bawah ROI terhadap pusat mobil:
-    tepi_kiri = garis terdekat di kiri pusat, tengah = terdekat di kanan pusat,
-    tepi_kanan = berikutnya. Hanya dijalankan bila peran saat ini melanggar urutan,
-    agar tidak berkedip. Tepi kiri yang tidak bermarka tidak dipaksakan."""
-    yb = 0.81 * h
-    xc = POSISI_MOBIL * w
-    ada = [(p.garis[n], float(x_dari_koef(p.garis[n].th, yb, h)))
-           for n in NAMA_GARIS if p.garis[n].th is not None]
-    if len(ada) < 2:
-        return
-    kiri = p.garis["tepi_kiri"]
-    tengah = p.garis["tengah"]
-    xk = float(x_dari_koef(kiri.th, yb, h)) if kiri.th is not None else None
-    xt = float(x_dari_koef(tengah.th, yb, h)) if tengah.th is not None else None
-    salah = (xk is not None and xk >= xc) or (xt is not None and xt < xc)
-    if not salah:
-        return
-
-    simpan = {id(g): (g.th.copy(), g.v.copy(), g.hilang, g.status) for g, _ in ada}
-    urut = sorted(ada, key=lambda t: t[1])
-    kiri_list = [g for g, x in urut if x < xc]
-    kanan_list = [g for g, x in urut if x >= xc]
-    tujuan = {
-        "tepi_kiri": kiri_list[-1] if kiri_list else None,
-        "tengah": kanan_list[0] if kanan_list else None,
-        "tepi_kanan": kanan_list[1] if len(kanan_list) > 1 else None,
-    }
-    for nama in NAMA_GARIS:
-        g_dst = p.garis[nama]
-        src_g = tujuan[nama]
-        if src_g is None:
-            g_dst.reset()
-        else:
-            th, v, hil, st = simpan[id(src_g)]
-            g_dst.th, g_dst.v, g_dst.hilang, g_dst.status = th, v, hil, st
-
-
-# ============================================================
-#   6. DETEKSI ARAH BELOK DARI KELENGKUNGAN
-# ============================================================
-def hitung_bend(p, w):
-    """Simpangan tepi jauh ROI dari garis singgung di Y_REF, dinormalisasi lebar frame.
-    Positif = membelok ke kanan, negatif = membelok ke kiri."""
-    nilai, bobot = [], []
-    for nama, b in BOBOT_BELOK.items():
-        g = p.garis[nama]
-        if g.th is None:
-            continue
-        if g.status != "deteksi":
-            b *= 0.5
-        nilai.append(float(g.th[2]) * U_ATAS_SQ / w)
-        bobot.append(b)
-    if not nilai:
+    if (
+        ok.sum() < 7
+        or np.ptp(t[ok]) < .15
+        or abs(c[0]) > 2.2
+    ):
         return None
-    return float(np.average(nilai, weights=bobot))
 
+    # Gunakan model linear jika dukungan
+    # marka terlalu pendek untuk kurva.
 
-def update_belok(p, bend):
-    if bend is None:
-        return
-    p.bend_hist.append(bend)
-    p.bend_s = float(np.median(p.bend_hist))
-    b = p.bend_s
-    if p.arah_belok == "LURUS":
-        if b >= BELOK_MASUK:
-            p.arah_belok = "BELOK KANAN"
-        elif b <= -BELOK_MASUK:
-            p.arah_belok = "BELOK KIRI"
-    elif p.arah_belok == "BELOK KANAN":
-        if b <= -BELOK_MASUK:
-            p.arah_belok = "BELOK KIRI"
-        elif abs(b) < BELOK_KELUAR:
-            p.arah_belok = "LURUS"
-    else:
-        if b >= BELOK_MASUK:
-            p.arah_belok = "BELOK KANAN"
-        elif abs(b) < BELOK_KELUAR:
-            p.arah_belok = "LURUS"
+    if np.ptp(t[ok]) < .32:
+
+        c = np.r_[
+            0.,
+            np.polyfit(
+                t[ok],
+                x[ok],
+                1
+            )
+        ]
+
+    return c
 
 
 # ============================================================
-#   7. PELACAK & ANALISIS PER FRAME
+# 6. MODEL MARKA JALAN
 # ============================================================
-class Pelacak:
-    def __init__(self):
-        self.garis = {nama: Garis(nama) for nama in NAMA_GARIS}
-        self.bend_hist = deque(maxlen=BELOK_JENDELA)
-        self.bend_s = 0.0
-        self.arah_belok = "LURUS"
-        self.frame = 0
-        self.hanya_kiri = True          # True: hanya tepi kiri & pemisah tengah yang tampil
-        self.tampil_koordinat = True
-        self.tampil_roi = False
+
+def mark(
+    c,
+    kind="marka",
+    actual=True,
+    q=0.
+):
+
+    return dict(
+        c=np.asarray(c),
+        kind=kind,
+        actual=actual,
+        q=float(q)
+    )
 
 
-def analisis(frame, p):
-    h, w = frame.shape[:2]
-    p.frame += 1
-    y0 = int(round(ROI_ATAS * h))
-    y1 = int(round(Y_BAWAH * h))
-    roi = frame[y0:y1]
-    mask, top = mask_marka(roi, w)
+# ============================================================
+# 7. AUTOMATIC TEXT MASKING
+# ============================================================
 
-    if any(p.garis[n].th is None for n in NAMA_GARIS):
-        init_garis(p, mask, y0, y1, h, w)
+def title_mask(f):
 
-    for nama in NAMA_GARIS:
-        g = p.garis[nama]
-        if g.th is not None:
-            g.langkah(mask, top, h, w, y0, y1)
+    h, w = f.shape[:2]
 
-    cek_urutan(p, h, w)
-    atur_ulang_peran(p, h, w)
-    cek_urutan(p, h, w)
-    update_belok(p, hitung_bend(p, w))
+    b, g, r = f.astype(
+        np.int16
+    ).transpose(2, 0, 1)
 
-    yd = np.arange(y0, y1, 2, dtype=np.float64)
-    ys_s = np.linspace(ROI_ATAS, Y_BAWAH, N_TITIK) * h
-    garis = {}
-    for nama in NAMA_GARIS:
-        g = p.garis[nama]
-        if g.th is None:
-            garis[nama] = None
-        else:
-            garis[nama] = {
-                "status": g.status,
-                "dense": x_dari_koef(g.th, yd, h),
-                "sampel": x_dari_koef(g.th, ys_s, h),
+    a = np.zeros(
+        (h, w),
+        np.uint8
+    )
+
+    d = a.copy()
+
+    # Mask tulisan Sekotong-Lembar.
+
+    s = np.s_[
+        round(.48 * h):round(.65 * h),
+        round(.20 * w):round(.80 * w)
+    ]
+
+    a[s] = (
+        (r > 100)
+        & (b > 100)
+        & (r - g > 45)
+        & (b - g > 45)
+    )[s]
+
+    # Mask tulisan Lombok.
+
+    s = np.s_[
+        round(.63 * h):round(.81 * h),
+        round(.33 * w):round(.68 * w)
+    ]
+
+    d[s] = (
+        (b > 100)
+        & (b - r > 40)
+        & (b - g > 35)
+    )[s]
+
+    if (
+        a.sum() > .001 * h * w
+        and d.sum() > .001 * h * w
+    ):
+
+        return cv2.dilate(
+            a | d,
+            np.ones((9, 9), np.uint8)
+        ) > 0
+
+    return a.astype(bool) & False
+
+
+# ============================================================
+# 8. PREPROCESSING DAN PENCARIAN BUKTI MARKA
+# ============================================================
+
+class Evidence:
+
+    def __init__(self, f, hood, guard):
+
+        self.h, self.w = h, w = f.shape[:2]
+
+        # Konversi ke CIELAB.
+
+        self.lab = cv2.cvtColor(
+            f,
+            cv2.COLOR_BGR2LAB
+        ).astype(np.float32)
+
+        L, A, B = self.lab.transpose(2, 0, 1)
+
+        # Gaussian Blur.
+
+        g = cv2.GaussianBlur(
+            L.astype(np.uint8),
+            (3, 3),
+            0
+        )
+
+        # Peningkatan kontras.
+
+        self.eq = CLAHE.apply(g)
+
+        # ROI pencarian marka lebih luas
+        # daripada ROI visualisasi.
+
+        self.vis = visible(h, w, hood) > 0
+
+        self.vis[:y0(h)] = True
+
+        self.vis[:round(.49 * h)] = False
+
+        self.vis[round(.91 * h):] = False
+
+        # Mengabaikan tulisan pembuka.
+
+        self.vis &= ~title_mask(f)
+
+        # ====================================================
+        # 9. MULTI-SCALE RIDGE DETECTION
+        # ====================================================
+
+        z = g.astype(np.int16)
+
+        ridge = np.zeros_like(z)
+
+        # Mencari pusat marka yang lebih terang
+        # daripada kedua sisi di sekitarnya.
+
+        for k in (2, 4, 7, 11):
+
+            d = np.zeros_like(z)
+
+            d[:, k:-k] = (
+                z[:, k:-k]
+
+                - np.maximum(
+                    z[:, :-2 * k],
+                    z[:, 2 * k:]
+                )
+            )
+
+            ridge = np.maximum(
+                ridge,
+                d
+            )
+
+        # ====================================================
+        # 10. MORPHOLOGICAL TOP-HAT
+        # ====================================================
+
+        top = cv2.morphologyEx(
+            g,
+            cv2.MORPH_TOPHAT,
+            np.ones(
+                (
+                    1,
+                    max(13, round(.035 * w) | 1)
+                ),
+                np.uint8
+            )
+        )
+
+        # ====================================================
+        # 11. ANALISIS TEKSTUR
+        # ====================================================
+
+        tex = np.sqrt(
+            np.maximum(
+                0,
+
+                cv2.blur(
+                    L * L,
+                    (9, 9)
+                )
+
+                - cv2.blur(
+                    L,
+                    (9, 9)
+                ) ** 2
+            )
+        )
+
+        # ====================================================
+        # 12. ASPHALT CORRIDOR SEGMENTATION
+        # ====================================================
+
+        road = (
+            (
+                ((A - 128) / 19) ** 2
+
+                + ((B - 121) / 29) ** 2
+
+                < 1.21
+            )
+
+            & (L > 27)
+
+            & (tex < 34)
+        )
+
+        self.road = cv2.morphologyEx(
+            road.astype(np.uint8),
+            cv2.MORPH_CLOSE,
+            np.ones(
+                (
+                    3,
+                    max(9, round(.04 * w) | 1)
+                ),
+                np.uint8
+            )
+        )
+
+        self.road = cv2.morphologyEx(
+            self.road,
+            cv2.MORPH_OPEN,
+            np.ones(
+                (3, 5),
+                np.uint8
+            )
+        )
+
+        # ====================================================
+        # 13. CLASSICAL OBJECT GUARD
+        # ====================================================
+
+        occ = (
+            (
+                (abs(A - 128) > 24)
+
+                | (abs(B - 121) > 32)
+
+                | (tex > 42)
+            )
+
+            & self.vis
+        )
+
+        occ = (
+
+            cv2.morphologyEx(
+                occ.astype(np.uint8),
+                cv2.MORPH_OPEN,
+                np.ones((5, 5), np.uint8)
+            )
+
+            if guard
+
+            else np.zeros_like(g)
+        )
+
+        near = cv2.dilate(
+            self.road,
+            np.ones((7, 31), np.uint8)
+        ) > 0
+
+        # ====================================================
+        # 14. WHITE MARKING SEGMENTATION
+        # ====================================================
+
+        white = (
+            (ridge >= 8)
+
+            & (top >= 9)
+
+            & (L > 48)
+
+            & near
+
+            & (abs(A - 128) < 21)
+
+            & (B > 90)
+
+            & (B < 152)
+
+            & self.vis
+
+            & (occ == 0)
+        )
+
+        self.mask = (
+            white.astype(np.uint8) * 255
+        )
+
+        raw = L.astype(np.uint8)
+
+        rt = cv2.morphologyEx(
+            raw,
+            cv2.MORPH_TOPHAT,
+            np.ones(
+                (
+                    1,
+                    max(13, round(.035 * w) | 1)
+                ),
+                np.uint8
+            )
+        )
+
+        # Mask tambahan untuk marka solid.
+
+        self.solid = (
+            (
+                (rt > 12)
+
+                & (L > 95)
+
+                & (np.hypot(A - 128, B - 128) < 23)
+
+                & self.vis
+
+                & near
+            ).astype(np.uint8) * 255
+        )
+
+        white |= self.solid > 0
+
+        self.mask = white.astype(np.uint8) * 255
+
+        # ====================================================
+        # 15. DOUBLE MARKING SCANLINE
+        # ====================================================
+
+        self.double_rows = []
+
+        for yy in range(
+            round(.50 * h),
+            round(.91 * h),
+            2
+        ):
+
+            xx = [
+
+                (a + b - 1) / (2 * w)
+
+                for a, b in runs(self.solid[yy])
+
+                if (
+                    3 <= a < b <= w - 3
+
+                    and b - a <= max(
+                        8,
+                        .024 * w
+                    )
+                )
+            ]
+
+            self.double_rows.append((
+                float(ty(yy, h)),
+                np.asarray(xx)
+            ))
+
+        # ====================================================
+        # 16. ADAPTIVE SCANLINE
+        # ====================================================
+
+        self.rows = []
+
+        self.env = []
+
+        prev = None
+
+        for y in range(
+            round(.49 * h),
+            round(.91 * h),
+            2
+        ):
+
+            t = float(ty(y, h))
+
+            xs = []
+
+            for a, b in runs(white[y]):
+
+                if (
+                    2 <= a < b <= w - 2
+
+                    and b - a <= max(
+                        8,
+                        .025 * w
+                    )
+                ):
+
+                    xs.append(
+                        (a + b - 1) / (2 * w)
+                    )
+
+            self.rows.append((
+                t,
+                np.array(xs)
+            ))
+
+            if y < .56 * h:
+                continue
+
+            opts = []
+
+            # =================================================
+            # 17. ADAPTIVE ASPHALT TRACKING
+            # =================================================
+
+            for a, b in runs(self.road[y]):
+
+                if b - a < .10 * w:
+                    continue
+
+                if prev is None:
+
+                    if a > .85 * w or b < .25 * w:
+                        continue
+
+                    score = (
+
+                        (b - a) / w
+
+                        - .6 * abs(
+                            (a + b) / (2 * w) - .56
+                        )
+                    )
+
+                else:
+
+                    pa, pb = prev
+
+                    ov = max(
+                        0,
+                        min(b, pb) - max(a, pa)
+                    )
+
+                    if ov < .3 * min(
+                        b - a,
+                        pb - pa
+                    ):
+                        continue
+
+                    score = (
+
+                        (b - a) / w
+
+                        + .6 * ov / max(
+                            b - a,
+                            pb - pa
+                        )
+
+                        - .5 * abs(
+                            a + b - pa - pb
+                        ) / w
+                    )
+
+                opts.append((
+                    score,
+                    a,
+                    b
+                ))
+
+            if opts:
+
+                _, a, b = max(opts)
+
+                prev = (a, b)
+
+                self.env.append((
+                    t,
+                    a / w,
+                    b / w
+                ))
+
+        self.env = np.array(
+            self.env
+        ).reshape(-1, 3)
+
+        # ====================================================
+        # 18. VECTORIZED NUMPY
+        # ====================================================
+
+        self.t = np.array([
+            t for t, x in self.rows
+        ])
+
+        n = max(
+            [
+                len(x)
+                for t, x in self.rows
+            ] + [1]
+        )
+
+        self.x = np.full(
+            (len(self.t), n),
+            np.inf
+        )
+
+        for i, (_, x) in enumerate(self.rows):
+
+            self.x[i, :len(x)] = x
+
+
+    # ========================================================
+    # 19. PENCARIAN PUSAT MARKA TERDEKAT
+    # ========================================================
+
+    def nearest(self, c):
+
+        err = abs(
+            self.x - cx(c, self.t)[:, None]
+        )
+
+        j = err.argmin(1)
+
+        i = np.arange(len(j))
+
+        return (
+            self.x[i, j],
+            err[i, j]
+        )
+
+
+    # ========================================================
+    # 20. VALIDASI DUKUNGAN MARKA
+    # ========================================================
+
+    def support(self, c, gate=.008):
+
+        _, err = self.nearest(c)
+
+        xx = np.rint(
+            cx(c, self.t) * self.w
+        ).astype(int)
+
+        yy = np.rint(
+            cy(self.t, self.h)
+        ).astype(int)
+
+        ok = (
+
+            (xx >= 0)
+
+            & (xx < self.w)
+
+            & self.vis[
+                yy,
+                np.clip(
+                    xx,
+                    0,
+                    self.w - 1
+                )
+            ]
+        )
+
+        hit = ok & (err < gate)
+
+        return (
+
+            hit,
+
+            ok,
+
+            float(
+                hit.sum() / max(1, ok.sum())
+            )
+        )
+
+
+    # ========================================================
+    # 21. TRACKING MARKA ANTARFRAME
+    # ========================================================
+
+    def track(self, d, gate=.018):
+
+        x, err = self.nearest(d["c"])
+
+        ok = err < gate
+
+        c = fit(
+            self.t[ok],
+            x[ok],
+            d["c"]
+        )
+
+        if (
+            c is None
+
+            or dist(c, d["c"]) > .035
+        ):
+            return None
+
+        hit, vis, q = self.support(c)
+
+        return (
+            mark(c, q=q)
+
+            if hit.sum() >= 8
+
+            else None
+        )
+
+
+    # ========================================================
+    # 22. BATAS PERMUKAAN ASPAL
+    # ========================================================
+
+    def boundary(self, side):
+
+        if len(self.env) < 12:
+            return None
+
+        t = self.env[:, 0]
+
+        x = self.env[
+            :,
+            1 if side == "L" else 2
+        ]
+
+        ok = (
+            (x > .012)
+            & (x < .988)
+        )
+
+        c = fit(
+            t[ok],
+            x[ok],
+            tol=.025
+        )
+
+        return (
+
+            mark(
+                c,
+                "tepi aspal",
+                True,
+                .45
+            )
+
+            if c is not None
+
+            else None
+        )
+
+
+    # ========================================================
+    # 23. VALIDASI TRANSISI TEPI JALAN
+    # ========================================================
+
+    def border(self, c, side):
+
+        t = np.linspace(
+            -.05,
+            .60,
+            14
+        )
+
+        y = np.rint(
+            cy(t, self.h)
+        ).astype(int)
+
+        x = np.rint(
+            cx(c, t) * self.w
+        ).astype(int)
+
+        ok = (
+            (x >= 10)
+
+            & (x < self.w - 10)
+        )
+
+        if ok.sum() < 5:
+            return 0.
+
+        i = self.lab[
+            y[ok],
+            x[ok] - side * 8
+        ]
+
+        o = self.lab[
+            y[ok],
+            x[ok] + side * 8
+        ]
+
+        ci = np.hypot(
+            i[:, 1] - 128,
+            i[:, 2] - 121
+        )
+
+        co = np.hypot(
+            o[:, 1] - 128,
+            o[:, 2] - 121
+        )
+
+        return float(
+            np.mean(
+
+                (ci < 28)
+
+                & (
+
+                    (co > ci + 5)
+
+                    | (
+                        abs(
+                            i[:, 0] - o[:, 0]
+                        ) > 18
+                    )
+                )
+            )
+        )
+
+
+    # ========================================================
+    # 24. VALIDASI AREA ASPAL ANTAR MARKA
+    # ========================================================
+
+    def asphalt(self, a, b):
+
+        t = np.linspace(
+            -.10,
+            .65,
+            12
+        )
+
+        x = np.rint(
+            (
+                cx(a, t)[:, None]
+
+                + cx(b - a, t)[:, None]
+
+                * np.array([
+                    .2,
+                    .5,
+                    .8
+                ])
+
+            ) * self.w
+        ).astype(int)
+
+        y = np.broadcast_to(
+            np.rint(
+                cy(t, self.h)
+            ).astype(int)[:, None],
+            x.shape
+        )
+
+        ok = (
+            (x >= 0)
+
+            & (x < self.w)
+        )
+
+        if ok.sum() < 10:
+            return 0.
+
+        z = self.lab[
+            y[ok],
+            x[ok]
+        ]
+
+        return float(
+            np.mean(
+
+                (abs(z[:, 1] - 128) < 22)
+
+                & (abs(z[:, 2] - 121) < 29)
+
+                & (z[:, 0] > 28)
+            )
+        )
+
+
+# ============================================================
+# 25. CANNY DAN PROBABILISTIC HOUGH TRANSFORM
+# ============================================================
+
+def candidates(e, prior):
+
+    h, w = e.h, e.w
+
+    seeds = []
+
+    # Canny digunakan untuk pencarian tepi.
+    # Bukan untuk menentukan jumlah lajur.
+
+    edge = cv2.bitwise_and(
+
+        cv2.Canny(
+            e.eq,
+            45,
+            110
+        ),
+
+        cv2.dilate(
+            e.mask,
+            np.ones((3, 3), np.uint8)
+        )
+    )
+
+    # HoughLinesP sebagai kandidat garis awal.
+
+    lines = cv2.HoughLinesP(
+        edge,
+        1,
+        np.pi / 180,
+        13,
+        minLineLength=max(
+            10,
+            round(.035 * h)
+        ),
+        maxLineGap=10
+    )
+
+    if lines is not None:
+
+        for x, y, X, Y in lines.reshape(-1, 4):
+
+            if abs(Y - y) < 8:
+                continue
+
+            b = (
+
+                (X - x) / w
+
+                / (
+                    ty(Y, h) - ty(y, h)
+                )
+            )
+
+            if abs(b) < 3:
+
+                seeds.append(
+                    np.array([
+                        0.,
+                        b,
+                        x / w - b * ty(y, h)
+                    ])
+                )
+
+    # ========================================================
+    # 26. CONNECTED COMPONENT ANALYSIS
+    # ========================================================
+
+    n, lab, stats, _ = (
+        cv2.connectedComponentsWithStats(
+            e.solid
+        )
+    )
+
+    for i in np.argsort(
+        -stats[1:, 4]
+    )[:40] + 1:
+
+        x, y, ww, hh, area = stats[i]
+
+        if hh < 9:
+            continue
+
+        yy, xx = np.where(
+
+            lab[
+                y:y + hh,
+                x:x + ww
+            ] == i
+        )
+
+        u = np.unique(yy)
+
+        if len(u) < 7:
+            continue
+
+        t = ty(
+            u + y,
+            h
+        )
+
+        v = np.array([
+
+            np.median(
+                xx[yy == k]
+            ) + x
+
+            for k in u
+
+        ]) / w
+
+        seeds.append(
+
+            np.polyfit(
+                t,
+                v,
+                2
+            )
+
+            if len(u) > 12
+
+            else np.r_[
+                0.,
+                np.polyfit(t, v, 1)
+            ]
+        )
+
+    # History dipakai sebagai kandidat awal.
+
+    seeds.extend(
+
+        d["c"]
+
+        for d in prior.values()
+
+        if (
+            d is not None
+
+            and d["kind"] != "tepi aspal"
+        )
+    )
+
+    # ========================================================
+    # 27. PENYARINGAN KANDIDAT
+    # ========================================================
+
+    ranked = []
+
+    for c in seeds:
+
+        if (
+            not np.isfinite(c).all()
+
+            or abs(c[0]) > 2.5
+        ):
+            continue
+
+        _, r = e.nearest(c)
+
+        score = (
+
+            (r < .023).sum()
+
+            + .4 * (r < .010).sum()
+        )
+
+        if score >= 8:
+
+            ranked.append((
+                score,
+                c
+            ))
+
+    chosen = []
+
+    out = []
+
+    bins = {}
+
+    # ========================================================
+    # 28. ROBUST CURVE REFINEMENT
+    # ========================================================
+
+    for _, c in sorted(
+        ranked,
+        key=lambda a: -a[0]
+    ):
+
+        # Menghapus kandidat yang hampir sama.
+
+        if any(
+            dist(c, d) < .006
+
+            for d in chosen
+        ):
+            continue
+
+        # Menjaga distribusi kandidat
+        # di berbagai bagian jalan.
+
+        bucket = int(
+            np.clip(
+                cx(c, .25) * 10,
+                0,
+                9
+            )
+        )
+
+        if bins.get(bucket, 0) >= 6:
+            continue
+
+        bins[bucket] = (
+            bins.get(bucket, 0) + 1
+        )
+
+        chosen.append(c)
+
+        # Koreksi kandidat menggunakan IRLS.
+
+        for gate in (
+            .024,
+            .012
+        ):
+
+            x, err = e.nearest(c)
+
+            ok = err < gate
+
+            c = fit(
+                e.t[ok],
+                x[ok],
+                c
+            )
+
+            if c is None:
+                break
+
+        if c is not None:
+
+            hit, ok, q = e.support(c)
+
+            if (
+
+                hit.sum() >= 7
+
+                and np.ptp(e.t[hit]) > .13
+
+                and not any(
+
+                    dist(
+                        c,
+                        d["c"]
+                    ) < .007
+
+                    for d in out
+                )
+            ):
+
+                d = mark(
+                    c,
+                    q=q
+                )
+
+                d["hits"] = int(
+                    hit.sum()
+                )
+
+                out.append(d)
+
+        # Membatasi beban komputasi.
+
+        if len(chosen) >= 36:
+            break
+
+    out = sorted(
+        out,
+        key=lambda d: -d["hits"]
+    )
+
+    selected = []
+
+    bins = {}
+
+    for d in out:
+
+        bucket = int(
+            np.clip(
+                cx(d["c"], .25) * 10,
+                0,
+                9
+            )
+        )
+
+        if bins.get(bucket, 0) >= 4:
+            continue
+
+        bins[bucket] = (
+            bins.get(bucket, 0) + 1
+        )
+
+        selected.append(d)
+
+    return selected[:20], edge
+
+
+# ============================================================
+# 29. GEOMETRIC CONSTRAINT
+# ============================================================
+
+def ordered(ds, gap=.012):
+
+    return all(
+
+        np.min(
+            cx(
+                b["c"] - a["c"],
+                T
+            )
+        ) > gap
+
+        for a, b in zip(
+            ds,
+            ds[1:]
+        )
+    )
+
+
+def ratio(a, b, c):
+
+    u = cx(
+        b - a,
+        Q
+    )
+
+    v = cx(
+        c - b,
+        Q
+    )
+
+    if min(
+        u.min(),
+        v.min()
+    ) < .015:
+
+        return False
+
+    f = u / (u + v)
+
+    return (
+
+        .23 < f.min()
+
+        and f.max() < .77
+
+        and np.ptp(f) < .34
+    )
+
+
+# ============================================================
+# 30. PENCARIAN KHUSUS EMPAT LAJUR
+# ============================================================
+
+def four_layout(e):
+
+    h, w = e.h, e.w
+
+    L, A, B = e.lab.transpose(
+        2, 0, 1
+    )
+
+    u = L.astype(np.uint8)
+
+    top = cv2.morphologyEx(
+        u,
+        cv2.MORPH_TOPHAT,
+        np.ones(
+            (
+                1,
+                max(11, round(.035 * w) | 1)
+            ),
+            np.uint8
+        )
+    )
+
+    mask = (
+
+        (np.hypot(A - 128, B - 128) < 23)
+
+        & (L > 115)
+
+        & (top > 14)
+
+        & e.vis
+
+    ).astype(np.uint8)
+
+    mask[:round(.52 * h)] = 0
+
+    n, lab, st, _ = (
+        cv2.connectedComponentsWithStats(
+            mask
+        )
+    )
+
+    rows = []
+
+    for y in range(
+        round(.52 * h),
+        round(.91 * h)
+    ):
+
+        x = np.array([
+
+            (a + b - 1) / (2 * w)
+
+            for a, b in runs(mask[y])
+
+            if (
+
+                a > 1
+
+                and b < w - 1
+
+                and b - a <= max(
+                    8,
+                    .025 * w
+                )
+            )
+        ])
+
+        rows.append((
+            float(ty(y, h)),
+            x
+        ))
+
+    t = np.array([
+        v for v, _ in rows
+    ])
+
+    n = max(
+        [
+            len(x)
+            for _, x in rows
+        ] + [1]
+    )
+
+    xx = np.full(
+        (len(t), n),
+        np.inf
+    )
+
+    for j, (_, x) in enumerate(rows):
+
+        xx[j, :len(x)] = x
+
+    def nearest(c):
+
+        r = abs(
+            xx - cx(c, t)[:, None]
+        )
+
+        i = r.argmin(1)
+
+        j = np.arange(len(t))
+
+        return (
+            xx[j, i],
+            r[j, i]
+        )
+
+    ds = []
+
+    # ========================================================
+    # 31. KANDIDAT MARKA SOLID PANJANG
+    # ========================================================
+
+    for i in np.argsort(
+        -st[1:, 4]
+    )[:35] + 1:
+
+        x, y, ww, hh, area = st[i]
+
+        if (
+
+            hh < .055 * h
+
+            or area < .00012 * w * h
+        ):
+            continue
+
+        yy, xs = np.where(
+
+            lab[
+                y:y + hh,
+                x:x + ww
+            ] == i
+        )
+
+        uy = np.unique(yy)
+
+        ts = ty(
+            uy + y,
+            h
+        )
+
+        X = np.array([
+
+            np.median(
+                xs[yy == j]
+            ) + x
+
+            for j in uy
+
+        ]) / w
+
+        if len(ts) < 8:
+            continue
+
+        c = np.polyfit(
+            ts,
+            X,
+            2
+        )
+
+        lo = ts.min()
+
+        hi = ts.max()
+
+        for _ in range(2):
+
+            v, r = nearest(c)
+
+            ok = (
+
+                (r < .012)
+
+                & (t >= lo - .11)
+
+                & (t <= hi + .11)
+            )
+
+            if ok.sum() < 8:
+                break
+
+            ts = t[ok]
+
+            X = v[ok]
+
+            lo = ts.min()
+
+            hi = ts.max()
+
+            c = np.polyfit(
+                ts,
+                X,
+                2
+            )
+
+            # Huber IRLS.
+
+            M = np.column_stack((
+                ts * ts,
+                ts,
+                np.ones(len(ts))
+            ))
+
+            for j in range(4):
+
+                sw = np.sqrt(
+                    np.minimum(
+                        1,
+
+                        .004 / np.maximum(
+                            abs(M @ c - X),
+                            1e-6
+                        )
+                    )
+                )
+
+                c = np.linalg.lstsq(
+
+                    M * sw[:, None],
+
+                    X * sw,
+
+                    rcond=None
+
+                )[0]
+
+        if (
+
+            hi - lo < .17
+
+            or abs(c[0]) > 2.5
+
+            or lo > .08
+        ):
+            continue
+
+        q = len(ts) / max(
+            1,
+
+            cy(hi, h) - cy(lo, h) + 1
+        )
+
+        if (
+
+            q < .65
+
+            or any(
+
+                dist(
+                    c,
+                    d["c"]
+                ) < .016
+
+                for d in ds
+            )
+        ):
+            continue
+
+        ds.append(
+
+            dict(
+                mark(c, q=q),
+                lo=lo,
+                hi=hi
+            )
+        )
+
+    # ========================================================
+    # 32. DETEKSI PEMBAGI PUTUS-PUTUS
+    # ========================================================
+
+    def divide(a, b):
+
+        g = cx(
+            b - a,
+            t
+        )
+
+        p = cx(
+            (a + b) / 2,
+            t
+        )
+
+        x, r = nearest(
+            (a + b) / 2
+        )
+
+        ok = (
+
+            (t > -.16)
+
+            & (t < .40)
+
+            & (g > .045)
+
+            & (p > .03)
+
+            & (p < .97)
+        )
+
+        hit = (
+
+            ok
+
+            & (
+                r < np.maximum(
+                    .008,
+                    .12 * g
+                )
+            )
+        )
+
+        n = hit.sum()
+
+        q = n / max(
+            1,
+            ok.sum()
+        )
+
+        if (
+            n < max(5, .018 * h)
+
+            or q > .86
+        ):
+            return None, 0
+
+        j = np.flatnonzero(hit)
+
+        groups = sum(
+
+            len(z) >= 3
+
+            for z in np.split(
+
+                j,
+
+                np.where(
+
+                    np.diff(j) > max(
+                        2,
+                        .018 * h
+                    )
+
+                )[0] + 1
+            )
+        )
+
+        if groups < 1:
+            return None, 0
+
+        r = float(
+            np.clip(
+
+                np.median(
+
+                    (
+                        x[hit]
+
+                        - cx(
+                            a,
+                            t[hit]
+                        )
+                    )
+
+                    / g[hit]
+                ),
+
+                .38,
+                .62
+            )
+        )
+
+        return (
+
+            mark(
+                a + r * (b - a),
+                "estimasi pembagi",
+                False,
+                q
+            ),
+
+            groups
+        )
+
+    best = None
+
+    score = -1
+
+    # ========================================================
+    # 33. VALIDASI KONFIGURASI EMPAT LAJUR
+    # ========================================================
+
+    for l, m, r in combinations(
+
+        sorted(
+            ds,
+            key=lambda d: cx(d["c"], 0)
+        ),
+
+        3
+    ):
+
+        a, b, c = [
+
+            d["c"]
+
+            for d in (l, m, r)
+        ]
+
+        if (
+
+            l["hi"] < .44
+
+            or m["hi"] < .23
+
+            or r["hi"] < .035
+
+            or max(
+                l["lo"],
+                m["lo"],
+                r["lo"]
+            ) > -.025
+        ):
+            continue
+
+        if (
+
+            not ordered(
+                [l, m, r],
+                .015
+            )
+
+            or not ratio(a, b, c)
+
+            or cx(c - a, .2) < .40
+        ):
+            continue
+
+        if min(
+            e.asphalt(a, b),
+            e.asphalt(b, c)
+        ) < .76:
+
+            continue
+
+        d1, g1 = divide(a, b)
+
+        d2, g2 = divide(b, c)
+
+        if (
+
+            d1 is None
+
+            or d2 is None
+
+            or g1 + g2 < 3
+        ):
+            continue
+
+        s = (
+
+            7.5
+
+            + l["q"]
+
+            + m["q"]
+
+            + r["q"]
+
+            + d1["q"]
+
+            + d2["q"]
+        )
+
+        if s > score:
+
+            best = {
+
+                "L": l,
+
+                "D1": d1,
+
+                "M": m,
+
+                "D2": d2,
+
+                "R": r
             }
 
-    stat_inti = [garis[n]["status"] for n in ("tepi_kiri", "tengah") if garis[n] is not None]
-    if len(stat_inti) == 2 and all(s == "deteksi" for s in stat_inti):
-        status = "normal"
-    elif not stat_inti:
-        status = "hilang"
-    else:
-        status = "perkiraan"
+            score = s
 
-    return {
-        "frame": p.frame,
-        "arah_belok": p.arah_belok,
-        "bend": p.bend_s,
-        "status": status,
-        "y0": y0,
-        "y1": y1,
-        "y_dense": yd,
-        "y_sampel": ys_s,
-        "garis": garis,
-        "mask": mask,
-    }
+    return best, score
 
 
 # ============================================================
-#   8. VISUALISASI
+# 34. GEOMETRIC LANE CLASSIFICATION
 # ============================================================
-def tulis_teks(img, teks, org, fs, warna, tebal=2):
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    cv2.putText(img, teks, org, font, fs, (0, 0, 0), tebal + 2, cv2.LINE_AA)
-    cv2.putText(img, teks, org, font, fs, warna, tebal, cv2.LINE_AA)
 
+def classify(e, ds):
 
-def tulis_label(img, teks, x, y, s):
-    h, w = img.shape[:2]
-    fs = 0.5 * s
-    (tw, th), _ = cv2.getTextSize(teks, cv2.FONT_HERSHEY_SIMPLEX, fs, 2)
-    x = int(np.clip(x - tw / 2, 4, w - tw - 4))
-    y = int(np.clip(y + th / 2, th + 4, h - 4))
-    tulis_teks(img, teks, (x, y), fs, (255, 255, 255))
+    # Pemilihan konfigurasi berdasarkan bukti
+    # marka, geometri dan permukaan aspal.
 
+    out = {}
 
-def lapis_poligon(img, poly, warna, alpha=ALPHA_ISI):
-    """Isi poligon dengan warna semi-transparan (hanya di dalam poligon)."""
-    m8 = np.zeros(img.shape[:2], np.uint8)
-    cv2.fillPoly(m8, [poly], 255)
-    if not m8.any():
-        return
-    warna_img = np.empty_like(img)
-    warna_img[:] = warna
-    campur = cv2.addWeighted(img, 1 - alpha, warna_img, alpha, 0)
-    cv2.copyTo(campur, m8, img)
+    score = {}
 
+    edgeL = e.boundary("L")
 
-def gambar_indikator_belok(img, arah_belok, s, y_top_px):
-    """Indikator arah belok di pojok kiri atas, dengan kotak latar."""
-    x1 = int(8 * s)
-    y1 = y_top_px
-    bw = int(195 * s)
-    bh = int(30 * s)
-    if arah_belok == "BELOK KIRI":
-        bg = (0, 140, 255)
-        teks = "<< BELOK KIRI"
-    elif arah_belok == "BELOK KANAN":
-        bg = (0, 180, 255)
-        teks = "BELOK KANAN >>"
-    else:
-        bg = (45, 110, 45)
-        teks = "^ JALAN LURUS"
-    cv2.rectangle(img, (x1, y1), (x1 + bw, y1 + bh), bg, -1)
-    cv2.rectangle(img, (x1, y1), (x1 + bw, y1 + bh), (255, 255, 255), 1)
-    tulis_teks(img, teks, (x1 + int(10 * s), y1 + int(21 * s)), 0.52 * s, (255, 255, 255), 2)
-    return y1 + bh + int(8 * s)
+    edgeR = e.boundary("R")
 
+    def put(mode, items, s):
 
-def gambar_titik(img, daftar, lv, s):
-    """Titik sampel x,y pada tiap baris, dengan label koordinat."""
-    h, w = img.shape[:2]
-    fs = 0.34 * s
-    for x_arr, warna, sisi in daftar:
-        if x_arr is None:
-            continue
-        for xv, yv in zip(x_arr, lv):
-            px, py = int(round(xv)), int(round(yv))
-            if not (0 <= px < w and 0 <= py < h):
+        if s > score.get(mode, -1):
+
+            out[mode] = items
+
+            score[mode] = s
+
+    # ========================================================
+    # 35. DOUBLE MARKING VERIFICATION
+    # ========================================================
+
+    pairs = []
+
+    L = e.lab[:, :, 0]
+
+    for d in ds[:12]:
+
+        a = []
+
+        b = []
+
+        t = []
+
+        for u, xs in e.double_rows:
+
+            if (
+
+                not -.08 < u < .76
+
+                or len(xs) < 2
+            ):
                 continue
-            cv2.circle(img, (px, py), max(2, int(round(3 * s))), (255, 255, 255), -1, cv2.LINE_AA)
-            cv2.circle(img, (px, py), max(1, int(round(2 * s))), warna, -1, cv2.LINE_AA)
-            teks = f"{px},{py}"
-            (tw, th), _ = cv2.getTextSize(teks, cv2.FONT_HERSHEY_SIMPLEX, fs, 1)
-            tx = px - tw - int(6 * s) if sisi < 0 else px + int(6 * s)
-            tx = int(np.clip(tx, 2, w - tw - 2))
-            ty = int(np.clip(py + th // 2, th + 2, h - 2))
-            tulis_teks(img, teks, (tx, ty), fs, (255, 255, 255), 1)
 
+            opts = []
 
-def gambar_legenda(img, s, y_mulai, hanya=False):
-    if hanya:
-        items = [("Jalur kiri (hijau)", WARNA_JALUR_KIRI),
-                 ("Tepi kiri jalur kiri (kuning)", WARNA_PERAN["tepi_kiri"]),
-                 ("Pemisah kiri | kanan (magenta)", WARNA_PERAN["tengah"])]
-    else:
-        items = [("Jalur kiri (hijau)", WARNA_JALUR_KIRI),
-                 ("Tepi kiri jalur kiri (kuning)", WARNA_PERAN["tepi_kiri"]),
-                 ("Pemisah kiri | kanan (magenta)", WARNA_PERAN["tengah"]),
-                 ("Jalur kanan (merah)", WARNA_JALUR_KANAN),
-                 ("Tepi luar kanan (cyan)", WARNA_PERAN["tepi_kanan"])]
-    kotak = max(7, int(round(10 * s)))
-    x = int(8 * s)
-    for k, (teks, warna) in enumerate(items):
-        y = int(y_mulai + (18 * k) * s)
-        cv2.rectangle(img, (x, y), (x + kotak, y + kotak), warna, -1)
-        cv2.rectangle(img, (x, y), (x + kotak, y + kotak), (255, 255, 255), 1)
-        tulis_teks(img, teks, (x + kotak + int(6 * s), y + kotak), 0.42 * s, (255, 255, 255), 1)
+            y = round(
+                cy(u, e.h)
+            )
 
+            pred = cx(
+                d["c"],
+                u
+            )
 
-def gambar(frame, hasil, p, debug=False):
-    h, w = frame.shape[:2]
-    s = w / 640.0
-    out = frame.copy()
-    yd = hasil["y_dense"]
-    ys_s = hasil["y_sampel"]
-    y0, y1 = hasil["y0"], hasil["y1"]
-    G = hasil["garis"]
-    hanya = p.hanya_kiri
-    kiri = G["tepi_kiri"]
-    tengah = G["tengah"]
-    kanan = G["tepi_kanan"]
+            for x, z in zip(
+                xs[:-1],
+                xs[1:]
+            ):
 
-    def poligon(a, b):
-        ax = np.clip(np.round(a), -w, 2 * w)
-        bx = np.clip(np.round(b), -w, 2 * w)
-        return np.vstack([np.stack([ax, yd], axis=1),
-                          np.stack([bx, yd], axis=1)[::-1]]).astype(np.int32)
+                if (
 
-    if kiri is not None and tengah is not None:
-        lapis_poligon(out, poligon(kiri["dense"], tengah["dense"]), WARNA_JALUR_KIRI)
-    if not hanya and tengah is not None and kanan is not None:
-        lapis_poligon(out, poligon(tengah["dense"], kanan["dense"]), WARNA_JALUR_KANAN, alpha=0.30)
+                    not max(
+                        3 / e.w,
+                        .004
+                    ) < z - x < .036
 
-    if debug:
-        region = out[y0:y1]
-        sel = hasil["mask"] > 0
-        merah = np.zeros_like(region)
-        merah[:] = WARNA_MASK
-        campur = cv2.addWeighted(region, 0.4, merah, 0.6, 0)
-        region[sel] = campur[sel]
+                    or abs(
+                        (x + z) / 2 - pred
+                    ) > .022
+                ):
+                    continue
 
-    if p.tampil_roi:
-        cv2.rectangle(out, (0, y0), (w - 1, h - 1), WARNA_ROI, 1, cv2.LINE_AA)
-        persen = 100.0 * (h - y0) / h
-        tulis_teks(out, f"ROI {persen:.0f}% bawah: y={y0}..{h}",
-                   (int(6 * s), h - int(6 * s)), 0.36 * s, WARNA_ROI, 1)
+                i = round(x * e.w)
 
-    tebal = max(2, int(round(w / 200)))
-    for nama in NAMA_GARIS:
-        g = G[nama]
-        if g is None or (nama == "tepi_kanan" and hanya):
+                j = round(z * e.w)
+
+                # Memastikan terdapat celah gelap
+                # di antara dua pusat marka.
+
+                if (
+
+                    min(
+                        L[y, i],
+                        L[y, j]
+                    )
+
+                    - L[
+                        y,
+                        (i + j) // 2
+                    ]
+
+                ) >= 8:
+
+                    opts.append((
+
+                        abs(
+                            (x + z) / 2 - pred
+                        ),
+
+                        x,
+
+                        z
+                    ))
+
+            if opts:
+
+                _, x, z = min(opts)
+
+                t.append(u)
+
+                a.append(x)
+
+                b.append(z)
+
+        if (
+
+            len(t) < 14
+
+            or np.ptp(t) < .27
+        ):
             continue
-        pts = np.stack([np.clip(np.round(g["dense"]), -w, 2 * w), yd], axis=1).astype(np.int32)
-        cv2.polylines(out, [pts], False, WARNA_PERAN[nama],
-                      tebal + 1 if nama != "tepi_kanan" else tebal, cv2.LINE_AA)
 
-    k2 = max(0, N_TITIK - 3)
-    kk = N_TITIK - 1
-    if kiri is not None and tengah is not None:
-        tulis_label(out, "JALUR KIRI", (kiri["sampel"][k2] + tengah["sampel"][k2]) / 2, ys_s[k2], s)
-    if not hanya and tengah is not None and kanan is not None:
-        tulis_label(out, "JALUR KANAN", (tengah["sampel"][kk] + kanan["sampel"][kk]) / 2, ys_s[kk], s)
+        ca = fit(
+            t,
+            a,
+            tol=.008
+        )
 
-    if p.tampil_koordinat:
-        daftar = []
-        for nama in NAMA_GARIS:
-            g = G[nama]
-            if g is None or (nama == "tepi_kanan" and hanya):
+        cb = fit(
+            t,
+            b,
+            tol=.008
+        )
+
+        if (
+            ca is None
+
+            or cb is None
+        ):
+            continue
+
+        g = cx(
+
+            cb - ca,
+
+            np.linspace(
+                0,
+                .65,
+                15
+            )
+        )
+
+        if (
+
+            g.min() > .0015
+
+            and g.max() < .05
+
+            and np.mean(
+
+                (
+                    abs(
+                        cx(ca, np.array(t)) - a
+                    ) < .006
+                )
+
+                & (
+                    abs(
+                        cx(cb, np.array(t)) - b
+                    ) < .006
+                )
+
+            ) > .80
+
+            and not any(
+
+                dist(
+                    cb,
+                    p[0]["c"]
+                ) < .012
+
+                for p in pairs
+            )
+        ):
+
+            pairs.append((
+
+                mark(
+                    cb,
+                    q=.75
+                ),
+
+                len(t)
+            ))
+
+    # ========================================================
+    # 36. PEMILIHAN KANDIDAT BATAS JALAN
+    # ========================================================
+
+    ds = sorted(
+        ds,
+        key=lambda d: cx(d["c"], .25)
+    )
+
+    left = ds + (
+        [edgeL]
+        if edgeL
+        else []
+    )
+
+    right = ds + (
+        [edgeR]
+        if edgeR
+        else []
+    )
+
+    # ========================================================
+    # 37. KLASIFIKASI DUA LAJUR
+    # ========================================================
+
+    for l in left:
+
+        a = l["c"]
+
+        bl = e.border(
+            a,
+            -1
+        )
+
+        if (
+
+            bl < .25
+
+            and l is not edgeL
+        ):
+            continue
+
+        if (
+
+            edgeL is not None
+
+            and dist(
+                a,
+                edgeL["c"]
+            ) > .15
+
+            and bl < .65
+        ):
+            continue
+
+        for m in ds:
+
+            b = m["c"]
+
+            g = cx(
+                b - a,
+                Q
+            )
+
+            if (
+
+                g.min() < .025
+
+                or g.max() > .95
+            ):
                 continue
-            sisi = -1 if nama == "tepi_kiri" else 1
-            daftar.append((g["sampel"], WARNA_PERAN[nama], sisi))
-        gambar_titik(out, daftar, ys_s, s)
 
-    teks = f"Status: {hasil['status']}  |  belok: {hasil['bend']:+.3f}"
-    if hanya:
-        teks += "  |  hanya jalur kiri"
-    tulis_teks(out, teks, (int(8 * s), int(22 * s)), 0.48 * s, (255, 255, 255))
+            road = e.asphalt(
+                a,
+                b
+            )
 
-    y_setelah = gambar_indikator_belok(out, hasil["arah_belok"], s, int(30 * s))
-    gambar_legenda(out, s, y_setelah, hanya)
+            if road < .68:
+                continue
+
+            for r in right:
+
+                c = r["c"]
+
+                if (
+
+                    not ratio(
+                        a,
+                        b,
+                        c
+                    )
+
+                    or not ordered([
+                        l,
+                        m,
+                        r
+                    ])
+                ):
+                    continue
+
+                br = e.border(
+                    c,
+                    1
+                )
+
+                if (
+
+                    br < .25
+
+                    and r is not edgeR
+                ):
+                    continue
+
+                ar = e.asphalt(
+                    b,
+                    c
+                )
+
+                if ar < .64:
+                    continue
+
+                s = (
+
+                    l["q"]
+
+                    + m["q"]
+
+                    + r["q"]
+
+                    + 1.5 * bl
+
+                    + 1.5 * br
+
+                    + road
+
+                    + ar
+
+                    + .8 * min(
+                        cx(c - a, .45),
+                        .8
+                    )
+                )
+
+                put(
+
+                    2,
+
+                    {
+                        "L": l,
+                        "M": m,
+                        "R": r
+                    },
+
+                    s
+                )
+
+            # Apabila batas kanan berada di luar frame,
+            # tidak perlu membuat garis fiktif.
+
+            if (
+
+                cx(b, .65) > .83
+
+                and bl > .26
+            ):
+
+                put(
+
+                    2,
+
+                    {
+                        "L": l,
+                        "M": m
+                    },
+
+                    l["q"]
+
+                    + m["q"]
+
+                    + bl
+
+                    + road
+
+                    - .3
+                )
+
+    # ========================================================
+    # 38. PEMULIHAN MARKA TENGAH PUTUS-PUTUS
+    # ========================================================
+
+    for l in left:
+
+        a = l["c"]
+
+        bl = e.border(
+            a,
+            -1
+        )
+
+        if bl < .45:
+            continue
+
+        for r in right:
+
+            c = r["c"]
+
+            br = e.border(
+                c,
+                1
+            )
+
+            if (
+
+                br < .45
+
+                or not ordered(
+                    [l, r],
+                    .09
+                )
+            ):
+                continue
+
+            m = (a + c) / 2
+
+            hit, ok, q = e.support(
+                m,
+                .018
+            )
+
+            if (
+
+                hit.sum() < 5
+
+                or e.asphalt(a, c) < .80
+            ):
+                continue
+
+            x, err = e.nearest(m)
+
+            valid = err < .018
+
+            z = fit(
+
+                e.t[valid],
+
+                x[valid],
+
+                m
+            )
+
+            if (
+
+                z is not None
+
+                and ratio(a, z, c)
+
+                and dist(z, m) < .035
+            ):
+
+                m = z
+
+            d = mark(
+                m,
+                "estimasi pembagi",
+                False,
+                q
+            )
+
+            put(
+
+                2,
+
+                {
+                    "L": l,
+                    "M": d,
+                    "R": r
+                },
+
+                l["q"]
+
+                + r["q"]
+
+                + bl
+
+                + br
+
+                + q
+
+                + 1.7
+            )
+
+    # ========================================================
+    # 39. KLASIFIKASI TIGA AREA / BAHU JALAN
+    # ========================================================
+    #
+    # S = batas luar bahu.
+    # L = batas jalur kiri.
+    # M = pemisah arah.
+    # R = batas jalur kanan.
+    #
+    # ========================================================
+
+    for l, n in pairs:
+
+        a = l["c"]
+
+        for sh in left:
+
+            s = sh["c"]
+
+            g = cx(
+                a - s,
+                Q
+            )
+
+            # Validasi lebar bahu.
+
+            if (
+
+                g.min() < .045
+
+                or np.median(g) < .10
+
+                or g.max() > .95
+            ):
+                continue
+
+            bl = e.border(
+                s,
+                -1
+            )
+
+            if (
+
+                sh is not edgeL
+
+                and bl < .18
+            ):
+                continue
+
+            if (
+
+                edgeL is not None
+
+                and dist(
+                    s,
+                    edgeL["c"]
+                ) > .22
+            ):
+                continue
+
+            # Memastikan bahu merupakan area
+            # permukaan jalan yang sesuai.
+
+            if e.asphalt(s, a) < .65:
+                continue
+
+            for m in ds:
+
+                b = m["c"]
+
+                gap = cx(
+                    b - a,
+                    Q
+                )
+
+                if (
+
+                    gap.min() < .030
+
+                    or gap.max() > .95
+
+                    or not ordered([
+                        sh,
+                        l,
+                        m
+                    ])
+                ):
+                    continue
+
+                road = e.asphalt(
+                    a,
+                    b
+                )
+
+                if road < .70:
+                    continue
+
+                base = (
+
+                    2.3
+
+                    + min(n / 30, 1)
+
+                    + l["q"]
+
+                    + m["q"]
+
+                    + sh["q"]
+
+                    + bl
+
+                    + road
+                )
+
+                # Bahu dan kiri dapat ditampilkan
+                # walaupun batas kanan belum valid.
+
+                if cx(b, .72) > .73:
+
+                    put(
+
+                        3,
+
+                        {
+                            "S": sh,
+                            "L": l,
+                            "M": m
+                        },
+
+                        base
+                    )
+
+                for r in right:
+
+                    c = r["c"]
+
+                    if (
+
+                        not ratio(
+                            a,
+                            b,
+                            c
+                        )
+
+                        or not ordered([
+                            sh,
+                            l,
+                            m,
+                            r
+                        ])
+                    ):
+                        continue
+
+                    br = e.border(
+                        c,
+                        1
+                    )
+
+                    ar = e.asphalt(
+                        b,
+                        c
+                    )
+
+                    if (
+
+                        ar < .65
+
+                        or (
+
+                            r is not edgeR
+
+                            and br < .15
+
+                            and cx(c, .4) < .96
+                        )
+                    ):
+                        continue
+
+                    put(
+
+                        3,
+
+                        {
+                            "S": sh,
+                            "L": l,
+                            "M": m,
+                            "R": r
+                        },
+
+                        base
+
+                        + r["q"]
+
+                        + br
+
+                        + ar
+                    )
+
+    # ========================================================
+    # 40. KLASIFIKASI EMPAT LAJUR
+    # ========================================================
+
+    solid = [
+
+        d
+
+        for d in ds
+
+        if d["q"] >= .48
+    ]
+
+    # Pemeriksaan pembagi lajur searah.
+
+    def divider(a, b):
+
+        t = np.array([
+            u for u, x in e.double_rows
+        ])
+
+        g = cx(
+            b - a,
+            t
+        )
+
+        c = (a + b) / 2
+
+        pred = cx(
+            c,
+            t
+        )
+
+        x = np.array([
+
+            xs[
+                np.argmin(
+                    abs(xs - p)
+                )
+            ]
+
+            if len(xs)
+
+            else np.inf
+
+            for p, (_, xs) in zip(
+                pred,
+                e.double_rows
+            )
+        ])
+
+        err = abs(
+            x - pred
+        )
+
+        ok = (
+
+            (g > .035)
+
+            & (pred > .025)
+
+            & (pred < .975)
+
+            & (t > -.16)
+
+            & (t < .52)
+        )
+
+        hit = (
+
+            ok
+
+            & (
+                err < np.maximum(
+                    .008,
+                    .15 * g
+                )
+            )
+        )
+
+        count = hit.sum()
+
+        q = count / max(
+            1,
+            ok.sum()
+        )
+
+        yy = np.rint(
+            cy(t, e.h)
+        ).astype(int)
+
+        ix = np.rint(
+            np.clip(
+
+                np.where(
+                    np.isfinite(x),
+                    x,
+                    0
+                ) * e.w,
+
+                0,
+
+                e.w - 1
+            )
+        ).astype(int)
+
+        # Memerlukan bukti marka terang,
+        # untuk mengurangi kandidat bayangan.
+
+        hit &= e.lab[
+            yy,
+            ix,
+            0
+        ] > 135
+
+        count = hit.sum()
+
+        q = count / max(
+            1,
+            ok.sum()
+        )
+
+        if (
+
+            count < 5
+
+            or not .12 < q < .82
+        ):
+            return None, 0
+
+        groups = sum(
+
+            len(g) >= 2
+
+            for g in np.split(
+
+                np.flatnonzero(hit),
+
+                np.where(
+
+                    np.diff(
+                        np.flatnonzero(hit)
+                    ) > 2
+
+                )[0] + 1
+            )
+        )
+
+        if groups < 1:
+            return None, 0
+
+        r = float(
+            np.clip(
+
+                np.median(
+
+                    (
+                        x[hit]
+
+                        - cx(
+                            a,
+                            t[hit]
+                        )
+                    )
+
+                    / g[hit]
+                ),
+
+                .35,
+
+                .65
+            )
+        )
+
+        return (
+
+            mark(
+                a + r * (b - a),
+                "estimasi pembagi",
+                False,
+                q
+            ),
+
+            groups
+        )
+
+    # ========================================================
+    # 41. VALIDASI LIMA BATAS EMPAT LAJUR
+    # ========================================================
+
+    for l, m, r in combinations(
+        solid,
+        3
+    ):
+
+        a, b, c = [
+
+            d["c"]
+
+            for d in (l, m, r)
+        ]
+
+        if (
+
+            not ratio(a, b, c)
+
+            or not ordered([
+                l,
+                m,
+                r
+            ])
+        ):
+            continue
+
+        # Prioritaskan konfigurasi bahu apabila
+        # bukti tiga area sudah ditemukan.
+
+        if 3 in out:
+            continue
+
+        if (
+
+            edgeL is not None
+
+            and dist(
+                a,
+                edgeL["c"]
+            ) > .15
+        ):
+            continue
+
+        if (
+
+            min(
+                cx(b - a, .2),
+                cx(c - b, .2)
+            ) < .12
+
+            or cx(c - a, .2) < .43
+        ):
+            continue
+
+        bl = e.border(
+            a,
+            -1
+        )
+
+        br = e.border(
+            c,
+            1
+        )
+
+        if (
+
+            min(bl, br) < .20
+
+            or min(
+                e.asphalt(a, b),
+                e.asphalt(b, c)
+            ) < .75
+        ):
+            continue
+
+        d1, g1 = divider(
+            a,
+            b
+        )
+
+        d2, g2 = divider(
+            b,
+            c
+        )
+
+        if (
+
+            d1 is None
+
+            or d2 is None
+
+            or g1 + g2 < 3
+        ):
+            continue
+
+        put(
+
+            4,
+
+            {
+                "L": l,
+                "D1": d1,
+                "M": m,
+                "D2": d2,
+                "R": r
+            },
+
+            7.5
+
+            + l["q"]
+
+            + m["q"]
+
+            + r["q"]
+
+            + bl
+
+            + br
+
+            + d1["q"]
+
+            + d2["q"]
+        )
+
+    # Pencarian alternatif empat lajur.
+
+    if 3 not in out:
+
+        q, s = four_layout(e)
+
+        if q is not None:
+
+            put(
+                4,
+                q,
+                s
+            )
+
+    return out, score
+
+
+# ============================================================
+# 42. KONFIGURASI ALPHA-BETA FILTER
+# ============================================================
+
+# Tiga titik kontrol pada ketinggian tetap.
+
+ANCHOR = np.array([
+    0.,
+    .35,
+    .70
+])
+
+MATRIX = np.linalg.inv(
+    np.column_stack((
+        ANCHOR ** 2,
+        ANCHOR,
+        np.ones(3)
+    ))
+)
+
+# Identitas setiap garis berdasarkan konfigurasi.
+
+ORDER = {
+
+    2: [
+        "L",
+        "M",
+        "R"
+    ],
+
+    3: [
+        "S",
+        "L",
+        "M",
+        "R"
+    ],
+
+    4: [
+        "L",
+        "D1",
+        "M",
+        "D2",
+        "R"
+    ]
+}
+
+
+# ============================================================
+# 43. ALPHA-BETA FILTER
+# ============================================================
+
+class AlphaBeta:
+
+    def __init__(self, d):
+
+        # Posisi awal.
+
+        self.x = cx(
+            d["c"],
+            ANCHOR
+        )
+
+        # Kecepatan perubahan posisi awal.
+
+        self.v = np.zeros(3)
+
+        self.age = 0.
+
+        self.last = d.copy()
+
+
+    def update(
+        self,
+        d,
+        dt,
+        alpha,
+        beta
+    ):
+
+        # ====================================================
+        # 44. PREDIKSI POSISI
+        # ====================================================
+
+        pred = (
+            self.x
+            + self.v * dt
+        )
+
+        self.age += dt
+
+        if d is not None:
+
+            z = cx(
+                d["c"],
+                ANCHOR
+            )
+
+            # Residual pengukuran.
+
+            r = z - pred
+
+            # =================================================
+            # 45. INNOVATION GATING
+            # =================================================
+
+            # Kandidat yang berubah terlalu jauh
+            # tidak langsung diterima.
+
+            if np.max(abs(r)) < .095:
+
+                # Koreksi posisi.
+
+                self.x = (
+                    pred
+                    + alpha * r
+                )
+
+                # Koreksi kecepatan.
+
+                self.v = np.clip(
+
+                    self.v
+
+                    + beta * r / dt,
+
+                    -.55,
+
+                    .55
+                )
+
+                self.age = 0.
+
+                self.last = d.copy()
+
+                return dict(
+
+                    d,
+
+                    c=MATRIX @ self.x
+                )
+
+        # ====================================================
+        # 46. PREDIKSI MARKA HILANG SEMENTARA
+        # ====================================================
+
+        self.x = pred
+
+        # Redam kecepatan ketika pengukuran hilang.
+
+        self.v *= .85
+
+        # Prediksi tidak boleh dipertahankan
+        # terlalu lama tanpa pengukuran.
+
+        if self.age > .18:
+            return None
+
+        return mark(
+
+            MATRIX @ self.x,
+
+            "prediksi Alpha-Beta",
+
+            False,
+
+            self.last["q"]
+        )
+
+
+# ============================================================
+# 47. VALIDATED REFERENCE MEMORY
+# ============================================================
+
+class Memory:
+
+    def __init__(self, path):
+
+        self.path = Path(path)
+
+        self.data = []
+
+        try:
+
+            for d in json.loads(
+
+                self.path.read_text(
+                    encoding="utf8"
+                )
+            ):
+
+                v = np.asarray(
+                    d["descriptor"]
+                )
+
+                r = float(
+                    d["ratio"]
+                )
+
+                if (
+
+                    v.shape == (144,)
+
+                    and np.isfinite(v).all()
+
+                    and .3 <= r <= .7
+                ):
+
+                    self.data.append((
+                        v,
+                        r
+                    ))
+
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError
+        ):
+
+            pass
+
+
+    def find(self, v):
+
+        if not self.data:
+            return None
+
+        a, r = min(
+
+            self.data,
+
+            key=lambda d: np.mean(
+                abs(v - d[0])
+            )
+        )
+
+        return (
+
+            r
+
+            if np.mean(
+                abs(v - a)
+            ) < .075
+
+            else None
+        )
+
+
+    def save(self, v, r):
+
+        # Membatasi jumlah referensi.
+
+        self.data = (
+
+            self.data + [(v, r)]
+
+        )[-150:]
+
+        self.path.parent.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+        tmp = self.path.with_suffix(
+            ".tmp"
+        )
+
+        tmp.write_text(
+
+            json.dumps([
+
+                dict(
+                    descriptor=a.tolist(),
+                    ratio=b
+                )
+
+                for a, b in self.data
+            ]),
+
+            encoding="utf8"
+        )
+
+        tmp.replace(self.path)
+
+
+# ============================================================
+# 48. SIMILAR SCENE RECOGNITION
+# ============================================================
+
+def descriptor(f):
+
+    h, w = f.shape[:2]
+
+    g = cv2.cvtColor(
+
+        f,
+
+        cv2.COLOR_BGR2GRAY
+
+    )[
+
+        round(.4 * h):round(.86 * h),
+
+        round(.12 * w):round(.88 * w)
+    ]
+
+    v = cv2.resize(
+
+        g,
+
+        (16, 9),
+
+        interpolation=cv2.INTER_AREA
+
+    ).astype(float)
+
+    return (
+
+        np.clip(
+
+            (
+                v - v.mean()
+            )
+
+            / max(
+                15.,
+                v.std()
+            ),
+
+            -3,
+
+            3
+        )
+
+        / 6 + .5
+
+    ).ravel()
+
+
+# ============================================================
+# 49. VALIDASI MODEL KONFIGURASI
+# ============================================================
+
+def valid_model(mode, p):
+
+    if (
+
+        mode not in ORDER
+
+        or not all(
+            k in p
+            for k in ("L", "M")
+        )
+    ):
+        return False
+
+    # Tiga area harus memiliki batas bahu.
+
+    if (
+        mode == 3
+
+        and "S" not in p
+    ):
+        return False
+
+    # Empat lajur harus memiliki lima batas.
+
+    if (
+
+        mode == 4
+
+        and not all(
+            k in p
+            for k in ORDER[4]
+        )
+    ):
+        return False
+
+    ds = [
+
+        p[k]
+
+        for k in ORDER[mode]
+
+        if k in p
+    ]
+
+    # Mencegah garis bersilangan.
+
+    return (
+
+        ordered(
+            ds,
+            .008
+        )
+
+        and all(
+
+            np.isfinite(
+                d["c"]
+            ).all()
+
+            and abs(
+                d["c"][0]
+            ) < 3
+
+            for d in ds
+        )
+    )
+
+
+# ============================================================
+# 50. ADAPTIVE LANE DETECTOR
+# ============================================================
+
+class LaneDetector:
+
+    def __init__(self, a, fps):
+
+        self.a = a
+
+        self.fps = fps
+
+        self.mem = Memory(
+            a.referensi
+        )
+
+        self.reset()
+
+        self.gray = None
+
+        self.i = 0
+
+        self.ref = None
+
+
+    def reset(self):
+
+        self.mode = None
+
+        self.pending = None
+
+        self.count = 0
+
+        self.filters = {}
+
+        self.last = {}
+
+        self.age = 0.
+
+        self.last_scan = -999
+
+
+    # ========================================================
+    # 51. DETEKSI SETIAP FRAME
+    # ========================================================
+
+    def detect(self, f):
+
+        self.i += 1
+
+        dt = 1 / self.fps
+
+        self.age += dt
+
+        self.ref = None
+
+        g = cv2.resize(
+
+            cv2.cvtColor(
+                f,
+                cv2.COLOR_BGR2GRAY
+            ),
+
+            (64, 36)
+        )
+
+        # ====================================================
+        # 52. SCENE CHANGE PROTECTION
+        # ====================================================
+
+        if (
+
+            self.gray is not None
+
+            and np.mean(
+
+                cv2.absdiff(
+                    g,
+                    self.gray
+                )
+
+            ) > 35
+        ):
+
+            self.reset()
+
+        self.gray = g
+
+        e = Evidence(
+
+            f,
+
+            not self.a.tanpa_mask_kap,
+
+            self.a.deteksi_objek == "guard"
+        )
+
+        # ====================================================
+        # 53. ADAPTIVE FRAME PROCESSING
+        # ====================================================
+
+        # Pencarian global hanya dilakukan
+        # sesuai interval atau ketika tracking hilang.
+
+        scan = (
+
+            self.i - self.last_scan
+            >= self.a.interval
+
+            or not self.last
+        )
+
+        obs = {}
+
+        mask = e.mask
+
+        raw = None
+
+        # ====================================================
+        # 54. PENCARIAN KONFIGURASI JALAN
+        # ====================================================
+
+        if scan:
+
+            self.last_scan = self.i
+
+            ds, edge = candidates(
+
+                e,
+
+                self.last
+            )
+
+            opts, scores = classify(
+
+                e,
+
+                ds
+            )
+
+            # Mode manual untuk pengujian.
+
+            if self.a.mode != "auto":
+
+                opts = {
+
+                    k: v
+
+                    for k, v in opts.items()
+
+                    if k == int(self.a.mode)
+                }
+
+            # Memastikan kandidat lolos validasi.
+
+            opts = {
+
+                k: v
+
+                for k, v in opts.items()
+
+                if valid_model(k, v)
+            }
+
+            raw = (
+
+                max(
+
+                    opts,
+
+                    key=lambda k: scores[k]
+                )
+
+                if opts
+
+                else None
+            )
+
+            # =================================================
+            # 55. MODE HYSTERESIS
+            # =================================================
+
+            if (
+
+                raw == self.mode
+
+                and raw is not None
+            ):
+
+                self.pending = None
+
+                self.count = 0
+
+                self.age = 0.
+
+                obs = opts[raw]
+
+            elif raw is not None:
+
+                self.count = (
+
+                    self.count + 1
+
+                    if raw == self.pending
+
+                    else 1
+                )
+
+                self.pending = raw
+
+                # Mode awal dapat langsung digunakan.
+                #
+                # Perpindahan mode membutuhkan
+                # beberapa konfirmasi pencarian.
+
+                need = (
+
+                    1
+
+                    if self.mode is None
+
+                    else (
+
+                        4
+
+                        if (
+                            self.mode == 3
+                            and raw == 4
+                        )
+
+                        else (
+                            3 if raw == 2 else 2
+                        )
+                    )
+                )
+
+                if self.count >= need:
+
+                    self.mode = raw
+
+                    self.pending = None
+
+                    self.count = 0
+
+                    # Reset filter jika konfigurasi
+                    # identitas marka berubah.
+
+                    self.filters = {}
+
+                    self.last = {}
+
+                    self.age = 0.
+
+                    obs = opts[raw]
+
+                elif self.mode in opts:
+
+                    obs = opts[
+                        self.mode
+                    ]
+
+                    self.age = 0.
+
+            else:
+
+                self.pending = None
+
+                self.count = 0
+
+        if self.mode is None:
+
+            return (
+
+                {},
+
+                None,
+
+                "validasi marka",
+
+                mask
+            )
+
+        # ====================================================
+        # 56. LIGHTWEIGHT HISTORICAL TRACKING
+        # ====================================================
+
+        for k, d in self.last.items():
+
+            if k in obs:
+                continue
+
+            # Tracking batas aspal.
+
+            if (
+
+                d["kind"] == "tepi aspal"
+
+                and k in (
+                    "S",
+                    "L",
+                    "R"
+                )
+            ):
+
+                z = e.boundary(
+
+                    "L"
+
+                    if k in ("L", "S")
+
+                    else "R"
+                )
+
+                if (
+
+                    z is not None
+
+                    and dist(
+                        z["c"],
+                        d["c"]
+                    ) < .045
+                ):
+
+                    obs[k] = z
+
+            # Tracking marka kendaraan.
+
+            elif k not in (
+                "D1",
+                "D2"
+            ):
+
+                z = e.track(d)
+
+                if z is not None:
+
+                    obs[k] = z
+
+        # ====================================================
+        # 57. REFERENCE MEMORY RECOVERY
+        # ====================================================
+
+        v = descriptor(f)
+
+        if (
+
+            self.mode == 2
+
+            and "L" in obs
+
+            and "R" in obs
+
+            and "M" not in obs
+        ):
+
+            r = self.mem.find(v)
+
+            if r is not None:
+
+                c = (
+
+                    obs["L"]["c"]
+
+                    + r * (
+
+                        obs["R"]["c"]
+
+                        - obs["L"]["c"]
+                    )
+                )
+
+                hit, ok, q = e.support(
+
+                    c,
+
+                    .018
+                )
+
+                # Referensi hanya dipakai jika
+                # ada piksel pendukung.
+
+                if hit.sum() >= 5:
+
+                    obs["M"] = mark(
+
+                        c,
+
+                        "estimasi referensi",
+
+                        False,
+
+                        q
+                    )
+
+        # ====================================================
+        # 58. TRACKING PEMBAGI EMPAT LAJUR
+        # ====================================================
+
+        if self.mode == 4:
+
+            for key, a, b in [
+
+                ("D1", "L", "M"),
+
+                ("D2", "M", "R")
+            ]:
+
+                if (
+
+                    key in obs
+
+                    or not all(
+
+                        k in obs
+
+                        for k in (a, b)
+                    )
+
+                    or not all(
+
+                        k in self.last
+
+                        for k in (a, b, key)
+                    )
+                ):
+                    continue
+
+                aa = self.last[a]["c"]
+
+                bb = self.last[b]["c"]
+
+                r = float(
+                    np.clip(
+
+                        cx(
+
+                            self.last[key]["c"] - aa,
+
+                            .3
+                        )
+
+                        / max(
+
+                            .015,
+
+                            cx(
+                                bb - aa,
+                                .3
+                            )
+                        ),
+
+                        .35,
+
+                        .65
+                    )
+                )
+
+                c = (
+
+                    obs[a]["c"]
+
+                    + r * (
+
+                        obs[b]["c"]
+
+                        - obs[a]["c"]
+                    )
+                )
+
+                hit, ok, q = e.support(
+
+                    c,
+
+                    .015
+                )
+
+                if hit.sum() >= 4:
+
+                    obs[key] = mark(
+
+                        c,
+
+                        "estimasi pembagi",
+
+                        False,
+
+                        q
+                    )
+
+        # ====================================================
+        # 59. ALPHA-BETA TEMPORAL SMOOTHING
+        # ====================================================
+
+        result = {}
+
+        for k in ORDER[
+            self.mode
+        ]:
+
+            d = obs.get(k)
+
+            if k not in self.filters:
+
+                if d is not None:
+
+                    self.filters[k] = AlphaBeta(
+                        d
+                    )
+
+                    result[k] = d
+
+            else:
+
+                z = self.filters[k].update(
+
+                    d,
+
+                    dt,
+
+                    self.a.alpha,
+
+                    self.a.beta
+                )
+
+                if z is not None:
+
+                    result[k] = z
+
+                elif d is not None:
+
+                    # Reakuisisi jika prediksi lama
+                    # telah melewati batas waktu.
+
+                    self.filters[k] = AlphaBeta(
+                        d
+                    )
+
+                    result[k] = d
+
+        # ====================================================
+        # 60. VALIDASI HASIL SMOOTHING
+        # ====================================================
+
+        if (
+
+            self.age > .45
+
+            or not valid_model(
+
+                self.mode,
+
+                result
+            )
+        ):
+
+            self.last = {}
+
+            self.filters = {}
+
+            if self.age > .45:
+
+                self.mode = None
+
+            return (
+
+                {},
+
+                None,
+
+                "validasi ulang",
+
+                mask
+            )
+
+        self.last = result
+
+        # ====================================================
+        # 61. VALIDATED REFERENCE UPDATE
+        # ====================================================
+
+        if (
+
+            self.mode == 2
+
+            and all(
+
+                k in obs
+
+                and obs[k]["actual"]
+
+                and obs[k]["q"] > .35
+
+                for k in (
+                    "L",
+                    "M",
+                    "R"
+                )
+            )
+        ):
+
+            a, b, c = [
+
+                obs[k]["c"]
+
+                for k in (
+                    "L",
+                    "M",
+                    "R"
+                )
+            ]
+
+            r = float(
+                np.median(
+
+                    cx(
+                        b - a,
+                        Q
+                    )
+
+                    / cx(
+                        c - a,
+                        Q
+                    )
+                )
+            )
+
+            if .3 <= r <= .7:
+
+                self.ref = (
+                    v,
+                    r
+                )
+
+        # ====================================================
+        # 62. STATUS DETEKSI
+        # ====================================================
+
+        status = {
+
+            2: "2 lajur",
+
+            3: "3 area - bahu",
+
+            4: "4 lajur"
+
+        }[self.mode]
+
+        if any(
+
+            not d["actual"]
+
+            for d in result.values()
+        ):
+
+            status += " / estimasi"
+
+        if "R" not in result:
+
+            status += " / kanan belum valid"
+
+        return (
+
+            result,
+
+            self.mode,
+
+            status,
+
+            mask
+        )
+
+
+# ============================================================
+# 63. KONVERSI KOORDINAT X DAN Y
+# ============================================================
+
+def points(
+    d,
+    h,
+    w,
+    t=T
+):
+
+    return np.rint(
+
+        np.column_stack((
+
+            cx(
+                d["c"],
+                t
+            ) * w,
+
+            cy(
+                t,
+                h
+            )
+        ))
+
+    ).astype(np.int32)
+
+
+def coords(
+    d,
+    h,
+    w,
+    hood
+):
+
+    vis = visible(
+        h,
+        w,
+        hood
+    )
+
+    return [
+
+        [
+            int(x),
+            int(y)
+        ]
+
+        for x, y in points(
+
+            d,
+
+            h,
+
+            w,
+
+            np.linspace(
+                .03,
+                .96,
+                9
+            )
+        )
+
+        if (
+
+            0 <= x < w
+
+            and 0 <= y < h
+
+            and vis[y, x]
+        )
+    ]
+
+
+# ============================================================
+# 64. CONTINUOUS OVERLAY VISUALIZATION
+# ============================================================
+
+def draw(
+    f,
+    p,
+    mode,
+    status,
+    mask,
+    a,
+    original=None
+):
+
+    h, w = f.shape[:2]
+
+    oh, ow = original or (
+        h,
+        w
+    )
+
+    hood = not a.tanpa_mask_kap
+
+    vis = visible(
+        h,
+        w,
+        hood
+    )
+
+    out = f.copy()
+
+    scale = w / 1280
+
+    # ========================================================
+    # 65. TEKS TANPA BACKGROUND HITAM
+    # ========================================================
+
+    def text(
+        msg,
+        x,
+        y,
+        col=(255, 255, 255),
+        size=.75,
+        th=2,
+        center=False
+    ):
+
+        fs = max(
+            .30,
+            size * scale
+        )
+
+        th = max(
+            1,
+            round(th * scale)
+        )
+
+        (tw, hh), base = cv2.getTextSize(
+
+            msg,
+
+            cv2.FONT_HERSHEY_SIMPLEX,
+
+            fs,
+
+            th
+        )
+
+        if center:
+
+            x -= tw / 2
+
+        cv2.putText(
+
+            out,
+
+            msg,
+
+            (
+
+                int(
+                    np.clip(
+                        x,
+                        2,
+                        max(2, w - tw - 2)
+                    )
+                ),
+
+                int(
+                    np.clip(
+                        y,
+                        hh + 2,
+                        h - base - 2
+                    )
+                )
+            ),
+
+            cv2.FONT_HERSHEY_SIMPLEX,
+
+            fs,
+
+            col,
+
+            th,
+
+            cv2.LINE_AA
+        )
+
+    # ========================================================
+    # 66. DEBUG MASK
+    # ========================================================
+
+    if a.debug:
+
+        out[
+
+            cv2.resize(
+
+                mask,
+
+                (w, h),
+
+                interpolation=cv2.INTER_NEAREST
+
+            ) > 0
+
+        ] = (0, 0, 255)
+
+    if mode is not None:
+
+        # ====================================================
+        # 67. OVERLAY EMPAT LAJUR
+        # ====================================================
+
+        if mode == 4:
+
+            regions = [
+
+                (
+                    "L",
+                    "D1",
+                    GREEN,
+                    "KIRI 1"
+                ),
+
+                (
+                    "D1",
+                    "M",
+                    GREEN,
+                    "KIRI 2"
+                ),
+
+                (
+                    "M",
+                    "D2",
+                    RED,
+                    "KANAN 1"
+                ),
+
+                (
+                    "D2",
+                    "R",
+                    RED,
+                    "KANAN 2"
+                )
+            ]
+
+            keys = ORDER[4]
+
+        # ====================================================
+        # 68. OVERLAY DUA LAJUR
+        # ====================================================
+
+        else:
+
+            regions = [
+
+                (
+                    "L",
+                    "M",
+                    GREEN,
+                    "JALUR KIRI"
+                ),
+
+                (
+                    "M",
+                    "R",
+                    RED,
+                    "JALUR KANAN"
+                )
+            ]
+
+            keys = [
+                "L",
+                "M",
+                "R"
+            ]
+
+        # ====================================================
+        # 69. OVERLAY TIGA AREA / BAHU JALAN
+        # ====================================================
+
+        if (
+
+            mode == 3
+
+            and not a.tanpa_bahu
+        ):
+
+            regions.insert(
+
+                0,
+
+                (
+                    "S",
+                    "L",
+                    ORANGE,
+                    "BAHU JALAN"
+                )
+            )
+
+            keys = [
+                "S"
+            ] + keys
+
+        # Hanya menampilkan jalur kiri.
+
+        if not a.tampil_semua:
+
+            regions = [
+
+                r
+
+                for r in regions
+
+                if r[2] == GREEN
+            ]
+
+            keys = [
+
+                k
+
+                for k in keys
+
+                if k in (
+                    "L",
+                    "D1",
+                    "M"
+                )
+            ]
+
+        layer = out.copy()
+
+        area = np.zeros(
+
+            (h, w),
+
+            np.uint8
+        )
+
+        labels = []
+
+        # ====================================================
+        # 70. PEMBENTUKAN POLYGON OVERLAY
+        # ====================================================
+
+        for l, r, c, msg in regions:
+
+            if (
+
+                l not in p
+
+                or r not in p
+            ):
+                continue
+
+            poly = np.vstack((
+
+                points(
+                    p[l],
+                    h,
+                    w
+                ),
+
+                points(
+                    p[r],
+                    h,
+                    w
+                )[::-1]
+            ))
+
+            cv2.fillPoly(
+
+                layer,
+
+                [poly],
+
+                c
+            )
+
+            cv2.fillPoly(
+
+                area,
+
+                [poly],
+
+                255
+            )
+
+            # =================================================
+            # 71. POSISI LABEL JALUR
+            # =================================================
+
+            for t in (
+
+                .46,
+
+                .32,
+
+                .18,
+
+                .60
+            ):
+
+                x1 = max(
+
+                    0,
+
+                    cx(
+                        p[l]["c"],
+                        t
+                    ) * w
+                )
+
+                x2 = min(
+
+                    w - 1,
+
+                    cx(
+                        p[r]["c"],
+                        t
+                    ) * w
+                )
+
+                x = round(
+                    (x1 + x2) / 2
+                )
+
+                y = round(
+                    cy(t, h)
+                )
+
+                tw = cv2.getTextSize(
+
+                    msg,
+
+                    cv2.FONT_HERSHEY_SIMPLEX,
+
+                    max(
+                        .3,
+                        .85 * scale
+                    ),
+
+                    max(
+                        1,
+                        round(3 * scale)
+                    )
+
+                )[0][0]
+
+                if (
+
+                    x2 - x1 > tw + 8
+
+                    and 0 <= x < w
+
+                    and vis[y, x]
+                ):
+
+                    labels.append((
+                        msg,
+                        x,
+                        y
+                    ))
+
+                    break
+
+        # ====================================================
+        # 72. OVERLAY UTUH
+        # ====================================================
+
+        # Mask objek dan teks tidak digunakan
+        # untuk membuat lubang pada overlay.
+
+        cv2.copyTo(
+
+            cv2.addWeighted(
+
+                out,
+
+                .35,
+
+                layer,
+
+                .65,
+
+                0
+            ),
+
+            area & vis,
+
+            out
+        )
+
+        layer = out.copy()
+
+        ct = []
+
+        # ====================================================
+        # 73. VISUALISASI GARIS SOLID
+        # ====================================================
+
+        for k in keys:
+
+            if k not in p:
+                continue
+
+            d = p[k]
+
+            col = COL[k]
+
+            cv2.polylines(
+
+                layer,
+
+                [
+                    points(
+                        d,
+                        h,
+                        w
+                    )
+                ],
+
+                False,
+
+                col,
+
+                max(
+                    2,
+                    round(4 * scale)
+                ),
+
+                cv2.LINE_AA
+            )
+
+            # =================================================
+            # 74. TITIK DAN TULISAN KOORDINAT
+            # =================================================
+
+            if not a.tanpa_koordinat:
+
+                for ox, oy in coords(
+
+                    d,
+
+                    oh,
+
+                    ow,
+
+                    hood
+                ):
+
+                    x = round(
+                        ox * w / ow
+                    )
+
+                    y = round(
+                        oy * h / oh
+                    )
+
+                    if (
+
+                        0 <= x < w
+
+                        and 0 <= y < h
+
+                        and vis[y, x]
+                    ):
+
+                        cv2.circle(
+
+                            layer,
+
+                            (x, y),
+
+                            max(
+                                2,
+                                round(4 * scale)
+                            ),
+
+                            col,
+
+                            -1,
+
+                            cv2.LINE_AA
+                        )
+
+                        ct.append((
+
+                            f"{ox},{oy}",
+
+                            x + 7,
+
+                            y - 4,
+
+                            col
+                        ))
+
+        cv2.copyTo(
+
+            layer,
+
+            vis,
+
+            out
+        )
+
+        # Label putih tanpa background hitam.
+
+        for msg, x, y in labels:
+
+            text(
+
+                msg,
+
+                x,
+
+                y,
+
+                size=.85,
+
+                th=3,
+
+                center=True
+            )
+
+        # Koordinat mengikuti warna garis.
+
+        for msg, x, y, col in ct:
+
+            text(
+
+                msg,
+
+                x,
+
+                y,
+
+                col,
+
+                .49
+            )
+
+    # ========================================================
+    # 75. VISUALISASI REGION OF INTEREST
+    # ========================================================
+
+    if a.tampil_roi:
+
+        cv2.line(
+
+            out,
+
+            (
+                0,
+                y0(h)
+            ),
+
+            (
+                w - 1,
+                y0(h)
+            ),
+
+            COL["R"],
+
+            2
+        )
+
+    # ========================================================
+    # 76. STATUS DETEKSI
+    # ========================================================
+
+    text(
+
+        "Status: " + status,
+
+        .08 * w,
+
+        .06 * h
+    )
+
     return out
 
 
-def ke_json(hasil, waktu):
-    garis_json = {}
-    for nama, info in hasil["garis"].items():
-        if info is None:
-            garis_json[nama] = None
-            continue
-        garis_json[nama] = {
-            "status": info["status"],
-            "titik": [{"x": int(round(x)), "y": int(round(y))}
-                      for x, y in zip(info["sampel"], hasil["y_sampel"])],
-        }
-    return {"frame": hasil["frame"], "waktu": round(waktu, 3), "jumlah_jalur": 2,
-            "arah_belok": hasil["arah_belok"], "status": hasil["status"], "garis": garis_json}
-
-
-def ubah_lebar(frame, lebar):
-    h0, w0 = frame.shape[:2]
-    if w0 == lebar:
-        return frame
-    return cv2.resize(frame, (lebar, int(round(h0 * lebar / w0))), interpolation=cv2.INTER_AREA)
-
-
 # ============================================================
-#   9. KALIBRASI MANUAL (KLIK TITIK PADA GARIS)
+# 77. MAIN PROGRAM
 # ============================================================
-def kalibrasi(frame, p):
-    h, w = frame.shape[:2]
-    sk = KALIB_SKALA
-    base = cv2.resize(frame, (w * sk, h * sk), interpolation=cv2.INTER_LINEAR)
-    warna_kode = {kode: warna for kode, _, warna in KALIB_NAMA}
-    selesai = {}
-    keadaan = {"titik": [], "langkah": 0, "pesan": ""}
-
-    def saat_klik(event, x, y, flags, param):
-        if event == cv2.EVENT_LBUTTONDOWN and keadaan["langkah"] < len(KALIB_NAMA):
-            keadaan["titik"].append((x / sk, y / sk))
-            keadaan["pesan"] = ""
-
-    cv2.namedWindow(KALIB_JUDUL, cv2.WINDOW_AUTOSIZE)
-    cv2.setMouseCallback(KALIB_JUDUL, saat_klik)
-    batal = False
-    while keadaan["langkah"] < len(KALIB_NAMA):
-        kode, nama, warna = KALIB_NAMA[keadaan["langkah"]]
-        img = base.copy()
-        for k2, pts_k in selesai.items():
-            if pts_k:
-                arr = np.array([[int(x * sk), int(y * sk)] for x, y in pts_k], np.int32)
-                cv2.polylines(img, [arr], False, warna_kode[k2], 3, cv2.LINE_AA)
-        for x, y in keadaan["titik"]:
-            cv2.circle(img, (int(x * sk), int(y * sk)), 6, warna, -1, cv2.LINE_AA)
-        if len(keadaan["titik"]) >= 2:
-            arr = np.array([[int(x * sk), int(y * sk)] for x, y in keadaan["titik"]], np.int32)
-            cv2.polylines(img, [arr], False, warna, 2, cv2.LINE_AA)
-        tulis_teks(img, f"Klik garis: {nama}", (12, 30), 0.8, (255, 255, 255))
-        tulis_teks(img, "klik=titik  u=hapus  n=lanjut  s=lewati  q=batal",
-                   (12, 60), 0.6, (255, 255, 255), 1)
-        if keadaan["pesan"]:
-            tulis_teks(img, keadaan["pesan"], (12, 90), 0.6, (0, 0, 255), 2)
-        cv2.imshow(KALIB_JUDUL, img)
-        key = cv2.waitKey(20) & 0xFF
-        if cv2.getWindowProperty(KALIB_JUDUL, cv2.WND_PROP_VISIBLE) < 1 or key == ord("q"):
-            batal = True
-            break
-        if key == ord("u") and keadaan["titik"]:
-            keadaan["titik"].pop()
-        elif key == ord("s"):
-            selesai[kode] = None
-            keadaan["titik"], keadaan["langkah"] = [], keadaan["langkah"] + 1
-        elif key == ord("n"):
-            if len(keadaan["titik"]) >= 2:
-                selesai[kode] = list(keadaan["titik"])
-                keadaan["titik"], keadaan["langkah"] = [], keadaan["langkah"] + 1
-            else:
-                keadaan["pesan"] = "Minimal 2 titik. Klik garis dulu."
-    cv2.destroyWindow(KALIB_JUDUL)
-    return None if batal else selesai
-
-
-def terapkan_kalibrasi(hasil_klik, p, h):
-    """Titik klik dipasang sebagai parabola awal tiap garis (kecepatan nol)."""
-    terpasang = []
-    for kode, pts_k in hasil_klik.items():
-        if not pts_k or len(pts_k) < 2:
-            continue
-        xs = np.array([q[0] for q in pts_k], dtype=np.float64)
-        ys = np.array([q[1] for q in pts_k], dtype=np.float64)
-        th, _ = fit_parabola(ys, xs, np.ones(len(xs)), h)
-        g = p.garis[kode]
-        g.reset()
-        g.th = th
-        g.v[:] = 0
-        g.status = "deteksi"
-        terpasang.append(kode)
-    return terpasang
-
-
-def kalibrasi_dari_frame(frame, p):
-    h, w = frame.shape[:2]
-    hasil = kalibrasi(frame, p)
-    if hasil is None:
-        print("Kalibrasi dibatalkan: memakai deteksi otomatis.")
-        return
-    terpasang = terapkan_kalibrasi(hasil, p, h)
-    if terpasang:
-        print("Kalibrasi diterapkan untuk:", ", ".join(terpasang))
-
-
-# ============================================================
-#   10. I/O: FOTO, VIDEO, KAMERA, TOMBOL
-# ============================================================
-def proses_foto(path, args, p):
-    frame = cv2.imread(path)
-    if frame is None:
-        print("Tidak bisa membuka foto:", path)
-        return
-    frame = ubah_lebar(frame, args.lebar)
-    if args.kalibrasi and not args.tanpa_tampil:
-        kalibrasi_dari_frame(frame, p)
-    for _ in range(15):
-        hasil = analisis(frame, p)
-    out = gambar(frame, hasil, p, args.debug)
-    data = ke_json(hasil, 0.0)
-    print(json.dumps(data, ensure_ascii=False))
-    if args.koordinat:
-        with open(args.koordinat, "w", encoding="utf-8") as f:
-            f.write(json.dumps(data, ensure_ascii=False) + "\n")
-    if args.save:
-        cv2.imwrite(args.save, out)
-        print("Tersimpan:", args.save)
-    if not args.tanpa_tampil:
-        cv2.namedWindow(JUDUL, cv2.WINDOW_NORMAL)
-        cv2.imshow(JUDUL, out)
-        cv2.waitKey(0)
-        cv2.destroyAllWindows()
-
-
-def tangani_tombol(key, p, args):
-    if key == ord("q"):
-        return "keluar"
-    if key in (ord("p"), ord(" ")):
-        return "jeda"
-    if key == ord("d"):
-        args.debug = not args.debug
-    elif key == ord("c"):
-        p.tampil_koordinat = not p.tampil_koordinat
-    elif key == ord("r"):
-        p.tampil_roi = not p.tampil_roi
-    elif key == ord("k"):
-        p.hanya_kiri = not p.hanya_kiri
-    return None
-
-
-def tombol_layar(w, h):
-    s = w / 640.0
-    bw, bh = int(140 * s), int(24 * s)
-    pad = int(6 * s)
-    x2 = w - pad
-    x1 = x2 - bw
-    return {"jeda": (x1, pad, x2, pad + bh),
-            "kanan": (x1, 2 * pad + bh, x2, 2 * pad + 2 * bh)}
-
-
-def tombol_terkena(ix, iy, w, h):
-    for nama, (x1, y1, x2, y2) in tombol_layar(w, h).items():
-        if x1 <= ix <= x2 and y1 <= iy <= y2:
-            return nama
-    return None
-
-
-def gambar_tombol(img, p, jeda):
-    h, w = img.shape[:2]
-    s = w / 640.0
-    kotak = tombol_layar(w, h)
-    daftar = (
-        ("jeda", "LANJUT (p)" if jeda else "PAUSE (p)", (0, 0, 200) if jeda else (40, 40, 40)),
-        ("kanan", "TAMPIL KANAN (k)" if p.hanya_kiri else "SEMBUNYI KANAN (k)",
-         (0, 120, 0) if p.hanya_kiri else (40, 40, 40)),
-    )
-    for nama, teks, latar in daftar:
-        x1, y1, x2, y2 = kotak[nama]
-        cv2.rectangle(img, (x1, y1), (x2, y2), latar, -1)
-        cv2.rectangle(img, (x1, y1), (x2, y2), (255, 255, 255), 1)
-        fs = 0.45 * s
-        (tw, th), _ = cv2.getTextSize(teks, cv2.FONT_HERSHEY_SIMPLEX, fs, 1)
-        tulis_teks(img, teks, (x1 + (x2 - x1 - tw) // 2, y1 + (y2 - y1 + th) // 2),
-                   fs, (255, 255, 255), 1)
-
-
-def tampilkan(img, kontrol, p, jeda):
-    tayang = img.copy()
-    h, w = tayang.shape[:2]
-    kontrol.ukuran = (w, h)
-    gambar_tombol(tayang, p, jeda)
-    cv2.imshow(JUDUL, tayang)
-
-
-class Kontrol:
-    def __init__(self):
-        self.ukuran = (640, 480)
-        self.klik = None
-
-    def saat_mouse(self, event, x, y, flags, param):
-        if event != cv2.EVENT_LBUTTONDOWN:
-            return
-        ix, iy = self._ke_frame(x, y)
-        self.klik = tombol_terkena(ix, iy, *self.ukuran)
-
-    def _ke_frame(self, x, y):
-        try:
-            rx, ry, rw, rh = cv2.getWindowImageRect(JUDUL)
-        except cv2.error:
-            return x, y
-        if rw <= 0 or rh <= 0:
-            return x, y
-        w, h = self.ukuran
-        return (x - rx) * w / rw, (y - ry) * h / rh
-
-    def ambil_klik(self):
-        k, self.klik = self.klik, None
-        return k
-
-
-class PembacaTerbaru:
-    def __init__(self, cap):
-        self.cap = cap
-        self.kunci = threading.Lock()
-        self.frame = None
-        self.baru = False
-        self.selesai = False
-        self.t = threading.Thread(target=self._baca, daemon=True)
-        self.t.start()
-
-    def _baca(self):
-        while not self.selesai:
-            ok, f = self.cap.read()
-            if not ok:
-                self.selesai = True
-                break
-            with self.kunci:
-                self.frame = f
-                self.baru = True
-
-    def ambil(self):
-        while True:
-            with self.kunci:
-                if self.baru:
-                    self.baru = False
-                    return True, self.frame
-                if self.selesai:
-                    return False, None
-            time.sleep(0.001)
-
-    def tutup(self):
-        self.selesai = True
-        self.t.join(timeout=1.0)
-
-
-def proses_video(args, p):
-    is_cam = args.source.isdigit()
-    cap = cv2.VideoCapture(int(args.source) if is_cam else args.source)
-    if not cap.isOpened():
-        print("Tidak bisa membuka sumber:", args.source)
-        return
-    pembaca = None
-    if is_cam:
-        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        pembaca = PembacaTerbaru(cap)
-
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    if not (1.0 < fps <= 240.0):
-        fps = 30.0
-
-    mulai_pem, n_pemanasan = 0.0, 0
-    if args.mulai > 0 and not is_cam:
-        mulai_pem = max(0.0, args.mulai - WARMUP_DETIK)
-        cap.set(cv2.CAP_PROP_POS_MSEC, mulai_pem * 1000.0)
-        n_pemanasan = int(round((args.mulai - mulai_pem) * fps))
-
-    frame_pertama = None
-    if args.kalibrasi and not args.tanpa_tampil:
-        ok0, f0 = cap.read()
-        if ok0:
-            frame_pertama = ubah_lebar(f0, args.lebar)
-            kalibrasi_dari_frame(frame_pertama, p)
-
-    batas_waktu = args.mulai + args.durasi if args.durasi > 0 else None
-    koor = open(args.koordinat, "w", encoding="utf-8") if args.koordinat else None
-    writer = None
-    kontrol = Kontrol()
-    if not args.tanpa_tampil:
-        cv2.namedWindow(JUDUL, cv2.WINDOW_NORMAL)
-        cv2.setMouseCallback(JUDUL, kontrol.saat_mouse)
-
-    idx = 0
-    tersimpan = 0
-    n_status = {"normal": 0, "perkiraan": 0, "hilang": 0}
-    n_belok = {"LURUS": 0, "BELOK KIRI": 0, "BELOK KANAN": 0}
-    t_mulai = time.perf_counter()
-    jeda = False
-    frame_tampil = None
-    hasil_tampil = None
-    gambar_ulang = False
-
-    while True:
-        if jeda:
-            key = cv2.waitKey(30) & 0xFF
-            aksi = tangani_tombol(key, p, args)
-            klik = kontrol.ambil_klik()
-            if klik == "jeda":
-                aksi = "jeda"
-            elif klik == "kanan":
-                p.hanya_kiri = not p.hanya_kiri
-            if key != 255 or klik is not None:
-                gambar_ulang = True
-            if aksi == "keluar":
-                break
-            if aksi == "jeda":
-                jeda = False
-                t_mulai = time.perf_counter() - (idx - n_pemanasan) / fps
-                continue
-            if gambar_ulang and hasil_tampil is not None:
-                out = gambar(frame_tampil, hasil_tampil, p, args.debug)
-                if not args.tanpa_tampil:
-                    tampilkan(out, kontrol, p, jeda=True)
-                gambar_ulang = False
-            continue
-
-        if frame_pertama is not None:
-            ok, frame = True, frame_pertama
-            frame_pertama = None
-        else:
-            ok, frame = pembaca.ambil() if pembaca is not None else cap.read()
-        if not ok:
-            break
-        waktu = mulai_pem + idx / fps
-        idx += 1
-        if batas_waktu is not None and waktu >= batas_waktu:
-            break
-
-        frame = ubah_lebar(frame, args.lebar)
-        hasil = analisis(frame, p)
-        if idx <= n_pemanasan:
-            continue
-
-        out = gambar(frame, hasil, p, args.debug)
-        n_status[hasil["status"]] += 1
-        n_belok[hasil["arah_belok"]] += 1
-        tersimpan += 1
-        frame_tampil, hasil_tampil = frame, hasil
-
-        if args.save:
-            if writer is None:
-                writer = cv2.VideoWriter(args.save, cv2.VideoWriter_fourcc(*"mp4v"), fps,
-                                         (out.shape[1], out.shape[0]))
-            writer.write(out)
-        if koor is not None:
-            koor.write(json.dumps(ke_json(hasil, waktu), ensure_ascii=False) + "\n")
-
-        aksi, klik = None, None
-        if not args.tanpa_tampil:
-            tampilkan(out, kontrol, p, jeda=False)
-            if not is_cam:
-                tunggu = (idx - n_pemanasan) / fps - (time.perf_counter() - t_mulai)
-                if tunggu > 0:
-                    time.sleep(tunggu)
-            key = cv2.waitKey(1) & 0xFF
-            aksi = tangani_tombol(key, p, args)
-            klik = kontrol.ambil_klik()
-        if klik == "jeda":
-            aksi = "jeda"
-        elif klik == "kanan":
-            p.hanya_kiri = not p.hanya_kiri
-
-        if aksi == "keluar":
-            break
-        if aksi == "jeda":
-            jeda = True
-            gambar_ulang = True
-
-    if pembaca is not None:
-        pembaca.tutup()
-    cap.release()
-    if writer is not None:
-        writer.release()
-    if koor is not None:
-        koor.close()
-    if not args.tanpa_tampil:
-        cv2.destroyAllWindows()
-
-    print(f"Frame diproses: {tersimpan} | status normal/perkiraan/hilang: "
-          f"{n_status['normal']}/{n_status['perkiraan']}/{n_status['hilang']}")
-    print(f"Arah belok: lurus {n_belok['LURUS']} | kiri {n_belok['BELOK KIRI']} | "
-          f"kanan {n_belok['BELOK KANAN']}")
-    if args.save and tersimpan:
-        print("Video hasil tersimpan:", args.save)
-    if args.koordinat:
-        print("Koordinat tersimpan:", args.koordinat)
-
 
 def main():
+
     ap = argparse.ArgumentParser(
-        description="Deteksi jalur kiri (track-before-detect, parabola, alpha-beta).")
-    ap.add_argument("--source", default="video_jalan.mp4")
-    ap.add_argument("--lebar", type=int, default=LEBAR_PROSES)
-    ap.add_argument("--mulai", type=float, default=0.0)
-    ap.add_argument("--durasi", type=float, default=0.0)
-    ap.add_argument("--save", default="")
-    ap.add_argument("--koordinat", default="")
-    ap.add_argument("--tanpa-tampil", action="store_true")
-    ap.add_argument("--debug", action="store_true")
-    ap.add_argument("--tanpa-koordinat", action="store_true")
-    ap.add_argument("--tampil-roi", action="store_true")
-    ap.add_argument("--tampil-semua", action="store_true")
-    ap.add_argument("--kalibrasi", action="store_true")
-    ap.add_argument("--kuning", action="store_true", help="aktifkan deteksi marka kuning")
-    args = ap.parse_args()
 
-    global KUNING_AKTIF
-    KUNING_AKTIF = args.kuning
+        description=TITLE
+    )
 
-    p = Pelacak()
-    p.tampil_koordinat = not args.tanpa_koordinat
-    p.tampil_roi = args.tampil_roi
-    p.hanya_kiri = not args.tampil_semua
-    if args.source.lower().endswith(IMAGE_EXT):
-        proses_foto(args.source, args, p)
-    else:
-        proses_video(args, p)
+    # Sumber dan lokasi penyimpanan.
 
+    for k, v in [
+
+        (
+            "source",
+            "video_jalan.mp4"
+        ),
+
+        (
+            "save",
+            ""
+        ),
+
+        (
+            "koordinat",
+            ""
+        ),
+
+        (
+            "referensi",
+            "referensi_jalur.json"
+        )
+    ]:
+
+        ap.add_argument(
+
+            "--" + k,
+
+            default=v
+        )
+
+    # ========================================================
+    # 78. PARAMETER PERFORMA
+    # ========================================================
+
+    for k, v in [
+
+        ("lebar", 640),
+
+        ("interval", 3),
+
+        ("thread", 4),
+
+        ("preview-lebar", 800)
+    ]:
+
+        ap.add_argument(
+
+            "--" + k,
+
+            type=int,
+
+            default=v
+        )
+
+    # Durasi dan parameter Alpha-Beta Filter.
+
+    for k, v in [
+
+        ("mulai", 0.),
+
+        ("durasi", 0.),
+
+        ("warmup", 3.),
+
+        ("alpha", .38),
+
+        ("beta", .08)
+    ]:
+
+        ap.add_argument(
+
+            "--" + k,
+
+            type=float,
+
+            default=v
+        )
+
+    # ========================================================
+    # 79. PARAMETER VISUALISASI
+    # ========================================================
+
+    for k in (
+
+        "tanpa-tampil",
+
+        "tanpa-koordinat",
+
+        "tampil-roi",
+
+        "tanpa-mask-kap",
+
+        "tanpa-bahu",
+
+        "debug"
+    ):
+
+        ap.add_argument(
+
+            "--" + k,
+
+            action="store_true"
+        )
+
+    group = ap.add_mutually_exclusive_group()
+
+    group.add_argument(
+
+        "--tampil-semua",
+
+        dest="tampil_semua",
+
+        action="store_true"
+    )
+
+    group.add_argument(
+
+        "--hanya-kiri",
+
+        dest="tampil_semua",
+
+        action="store_false"
+    )
+
+    ap.set_defaults(
+        tampil_semua=True
+    )
+
+    # ========================================================
+    # 80. MODE KLASIFIKASI JALAN
+    # ========================================================
+
+    ap.add_argument(
+
+        "--mode",
+
+        choices=[
+            "auto",
+            "2",
+            "3",
+            "4"
+        ],
+
+        default="auto"
+    )
+
+    ap.add_argument(
+
+        "--deteksi-objek",
+
+        choices=[
+            "guard",
+            "off"
+        ],
+
+        default="guard"
+    )
+
+    a = ap.parse_args()
+
+    # ========================================================
+    # 81. VALIDASI PARAMETER
+    # ========================================================
+
+    if (
+
+        min(
+            a.lebar,
+            a.preview_lebar
+        ) < 320
+
+        or min(
+            a.interval,
+            a.thread
+        ) < 1
+
+        or min(
+            a.mulai,
+            a.durasi,
+            a.warmup
+        ) < 0
+
+        or not (
+
+            0 < a.alpha <= 1
+
+            and 0 < a.beta < 4 - 2 * a.alpha
+        )
+    ):
+
+        ap.error(
+            "Parameter tidak valid"
+        )
+
+    photo = Path(
+        a.source
+    ).suffix.lower() in (
+
+        ".jpg",
+
+        ".jpeg",
+
+        ".png",
+
+        ".bmp",
+
+        ".webp",
+
+        ".tif",
+
+        ".tiff"
+    )
+
+    cam = a.source.isdigit()
+
+    if (
+
+        (photo or cam)
+
+        and a.mulai
+    ):
+
+        ap.error(
+            "--mulai hanya untuk video"
+        )
+
+    # ========================================================
+    # 82. KONFIGURASI WEBCAM
+    # ========================================================
+
+    if cam:
+
+        # Mask kap otomatis nonaktif pada webcam.
+
+        a.tanpa_mask_kap = True
+
+    paths = [
+
+        Path(x).resolve()
+
+        for x in (
+
+            a.source,
+
+            a.save,
+
+            a.koordinat,
+
+            a.referensi
+        )
+
+        if x
+    ]
+
+    # Mencegah video sumber tertimpa.
+
+    if len(set(paths)) != len(paths):
+
+        ap.error(
+            "Nama file harus berbeda"
+        )
+
+    # Optimasi CPU.
+
+    cv2.setNumThreads(
+        a.thread
+    )
+
+    cap = None
+
+    writer = None
+
+    jf = None
+
+    total = 0
+
+    paused = False
+
+    start = time.monotonic()
+
+    try:
+
+        # ====================================================
+        # 83. MEMBUKA SUMBER FOTO
+        # ====================================================
+
+        if photo:
+
+            f = cv2.imread(
+                a.source
+            )
+
+            fps = 30.
+
+            idx = 0
+
+            target = 0
+
+            if f is None:
+
+                raise RuntimeError(
+                    "Foto tidak dapat dibuka"
+                )
+
+        # ====================================================
+        # 84. MEMBUKA VIDEO ATAU WEBCAM
+        # ====================================================
+
+        else:
+
+            cap = cv2.VideoCapture(
+
+                int(a.source)
+
+                if cam
+
+                else a.source
+            )
+
+            if not cap.isOpened():
+
+                raise RuntimeError(
+                    "Sumber tidak dapat dibuka"
+                )
+
+            # Mengurangi antrean webcam
+            # jika didukung oleh backend kamera.
+
+            if cam:
+
+                cap.set(
+
+                    cv2.CAP_PROP_BUFFERSIZE,
+
+                    1
+                )
+
+            fps = cap.get(
+                cv2.CAP_PROP_FPS
+            )
+
+            fps = (
+
+                fps
+
+                if 1 < fps < 241
+
+                else 30.
+            )
+
+            target = round(
+                a.mulai * fps
+            )
+
+            idx = max(
+
+                0,
+
+                target
+
+                - round(
+                    a.warmup * fps
+                )
+            )
+
+            if idx:
+
+                cap.set(
+
+                    cv2.CAP_PROP_POS_FRAMES,
+
+                    idx
+                )
+
+        # Inisialisasi detektor.
+
+        d = LaneDetector(
+            a,
+            fps
+        )
+
+        # ====================================================
+        # 85. PERSIAPAN FILE OUTPUT
+        # ====================================================
+
+        if a.save:
+
+            Path(a.save).parent.mkdir(
+
+                parents=True,
+
+                exist_ok=True
+            )
+
+        if a.koordinat:
+
+            Path(a.koordinat).parent.mkdir(
+
+                parents=True,
+
+                exist_ok=True
+            )
+
+            jf = open(
+
+                a.koordinat,
+
+                "w",
+
+                encoding="utf8"
+            )
+
+        if not a.tanpa_tampil:
+
+            cv2.namedWindow(
+
+                TITLE,
+
+                cv2.WINDOW_NORMAL
+            )
+
+        print(
+
+            TITLE,
+
+            "| FPS sumber:",
+
+            fps,
+
+            "| mulai proses",
+
+            flush=True
+        )
+
+        # ====================================================
+        # 86. LOOP PEMROSESAN FRAME
+        # ====================================================
+
+        while (
+
+            not a.durasi
+
+            or total < round(
+                a.durasi * fps
+            )
+        ):
+
+            if not photo:
+
+                ok, f = cap.read()
+
+                if not ok:
+                    break
+
+            # Perkecil resolusi pemrosesan,
+            # bukan resolusi video hasil.
+
+            small = resize(
+
+                f,
+
+                a.lebar
+            )
+
+            p, mode, status, mask = d.detect(
+                small
+            )
+
+            # Warmup history.
+
+            if idx < target:
+
+                idx += 1
+
+                continue
+
+            h, w = f.shape[:2]
+
+            out = None
+
+            # =================================================
+            # 87. PENYIMPANAN VIDEO DAN FOTO
+            # =================================================
+
+            if a.save:
+
+                out = draw(
+
+                    f,
+
+                    p,
+
+                    mode,
+
+                    status,
+
+                    mask,
+
+                    a
+                )
+
+                if photo:
+
+                    if not cv2.imwrite(
+
+                        a.save,
+
+                        out
+                    ):
+
+                        raise RuntimeError(
+                            "Gagal menyimpan foto"
+                        )
+
+                else:
+
+                    if writer is None:
+
+                        writer = cv2.VideoWriter(
+
+                            a.save,
+
+                            cv2.VideoWriter_fourcc(
+                                *"mp4v"
+                            ),
+
+                            fps,
+
+                            (w, h)
+                        )
+
+                        if not writer.isOpened():
+
+                            raise RuntimeError(
+                                "Gagal membuka VideoWriter"
+                            )
+
+                    # Seluruh frame tetap disimpan.
+
+                    writer.write(out)
+
+            # =================================================
+            # 88. PENYIMPANAN KOORDINAT JSONL
+            # =================================================
+
+            if jf:
+
+                lines = {
+
+                    k: dict(
+
+                        jenis=z["kind"],
+
+                        aktual=z["actual"],
+
+                        titik=coords(
+
+                            z,
+
+                            h,
+
+                            w,
+
+                            not a.tanpa_mask_kap
+                        )
+                    )
+
+                    for k, z in p.items()
+                }
+
+                jf.write(
+
+                    json.dumps(
+
+                        dict(
+
+                            frame=idx,
+
+                            waktu=idx / fps,
+
+                            mode=mode,
+
+                            status=status,
+
+                            garis=lines
+                        )
+
+                    ) + "\n"
+                )
+
+            total += 1
+
+            idx += 1
+
+            stop = False
+
+            # =================================================
+            # 89. MONITORING KECEPATAN
+            # =================================================
+
+            if (
+
+                total == 1
+
+                or total % 60 == 0
+            ):
+
+                print(
+
+                    "Frame:",
+
+                    total,
+
+                    "| FPS proses:",
+
+                    round(
+
+                        total / max(
+
+                            .01,
+
+                            time.monotonic() - start
+                        ),
+
+                        1
+                    ),
+
+                    "|",
+
+                    status,
+
+                    flush=True
+                )
+
+            # =================================================
+            # 90. PREVIEW DAN KONTROL KEYBOARD
+            # =================================================
+
+            if not a.tanpa_tampil:
+
+                while True:
+
+                    cv2.imshow(
+
+                        TITLE,
+
+                        draw(
+
+                            resize(
+
+                                f,
+
+                                min(
+                                    w,
+                                    a.preview_lebar
+                                )
+                            ),
+
+                            p,
+
+                            mode,
+
+                            status,
+
+                            mask,
+
+                            a,
+
+                            (h, w)
+                        )
+                    )
+
+                    k = cv2.waitKey(
+
+                        30
+
+                        if paused or photo
+
+                        else 1
+
+                    ) & 255
+
+                    # Keluar dari program.
+
+                    if (
+
+                        k in (
+                            ord("q"),
+                            27
+                        )
+
+                        or cv2.getWindowProperty(
+
+                            TITLE,
+
+                            cv2.WND_PROP_VISIBLE
+
+                        ) < 1
+                    ):
+
+                        stop = True
+
+                        break
+
+                    # Pause dan lanjut.
+
+                    if k in (
+                        ord("p"),
+                        32
+                    ):
+
+                        paused = not paused
+
+                    # Tampilkan koordinat.
+
+                    if k == ord("c"):
+
+                        a.tanpa_koordinat = (
+                            not a.tanpa_koordinat
+                        )
+
+                    # Tampilkan jalur kanan.
+
+                    if k == ord("k"):
+
+                        a.tampil_semua = (
+                            not a.tampil_semua
+                        )
+
+                    # Tampilkan bahu jalan.
+
+                    if k == ord("b"):
+
+                        a.tanpa_bahu = (
+                            not a.tanpa_bahu
+                        )
+
+                    # Tampilkan ROI.
+
+                    if k == ord("r"):
+
+                        a.tampil_roi = (
+                            not a.tampil_roi
+                        )
+
+                    # Debug mask.
+
+                    if k == ord("d"):
+
+                        a.debug = not a.debug
+
+                    # =========================================
+                    # 91. SIMPAN REFERENSI
+                    # =========================================
+
+                    if k == ord("v"):
+
+                        if d.ref is not None:
+
+                            d.mem.save(
+                                *d.ref
+                            )
+
+                            print(
+
+                                "Referensi tersimpan",
+
+                                flush=True
+                            )
+
+                        else:
+
+                            print(
+
+                                "Referensi belum valid",
+
+                                flush=True
+                            )
+
+                    if (
+
+                        not paused
+
+                        and not photo
+                    ):
+
+                        break
+
+            if stop or photo:
+
+                break
+
+    # ========================================================
+    # 92. MENUTUP RESOURCE
+    # ========================================================
+
+    finally:
+
+        if cap is not None:
+
+            cap.release()
+
+        if writer is not None:
+
+            writer.release()
+
+        if jf is not None:
+
+            jf.close()
+
+        if not a.tanpa_tampil:
+
+            cv2.destroyAllWindows()
+
+    print(
+
+        "Selesai. Frame:",
+
+        total
+    )
+
+
+# ============================================================
+# 93. MENJALANKAN PROGRAM
+# ============================================================
 
 if __name__ == "__main__":
+
     main()
